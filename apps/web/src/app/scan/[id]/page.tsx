@@ -24,6 +24,8 @@ const MAX_LOG_LINES = 2000;
 
 const FAILURE_TEXT: Record<string, string> = {
   repo_unavailable: "The repository could not be cloned. Check that it exists and is public.",
+  repo_clone_failed:
+    "The repository could not be downloaded. If it is private, open the project and link it on the GitHub App card first (Install GitHub App, then Link repository), then run the scan again.",
   timeout: "The scan ran out of time.",
 };
 

@@ -194,7 +194,7 @@ export interface GithubStatus {
 export interface OrgSettings {
   ai: { model: string; org_key: boolean; server_key: boolean };
   branding_active: boolean;
-  github: { configured: boolean; install_url: string | null };
+  github: { configured: boolean; install_url: string | null; account_connected: boolean };
   role: Org["role"];
   settings: {
     id: string;

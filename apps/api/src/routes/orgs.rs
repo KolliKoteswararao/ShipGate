@@ -14,7 +14,7 @@ use serde_json::json;
 use uuid::Uuid;
 use validator::Validate;
 
-use crate::db::queries::{audit, orgs};
+use crate::db::queries::{audit, orgs, users};
 use crate::db::{tenant_tx, TenantCtx};
 use crate::engine::fixjobs::byok_aad;
 use crate::error::{AppError, ValidatedJson};
@@ -58,11 +58,14 @@ pub async fn settings(
     user: AuthUser,
     Path(org): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
-    let (s, role) = tenant_tx(&state.db, TenantCtx::org(user.user_id, org), move |c| {
+    let uid = user.user_id;
+    let (s, role, account_connected) = tenant_tx(&state.db, TenantCtx::org(uid, org), move |c| {
         Box::pin(async move {
             let role = orgs::member_role(c, org).await?.ok_or(AppError::NotFound)?;
             let s = orgs::settings(c, org).await?.ok_or(AppError::NotFound)?;
-            Ok((s, role))
+            // The caller's own GitHub sign-in (user-scoped, not tenant data).
+            let account_connected = users::github_token(c, uid).await?.is_some();
+            Ok((s, role, account_connected))
         })
     })
     .await?;
@@ -78,6 +81,7 @@ pub async fn settings(
         "github": {
             "configured": state.github.app().is_some(),
             "install_url": state.github.install_url(),
+            "account_connected": account_connected,
         },
     })))
 }

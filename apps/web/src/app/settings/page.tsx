@@ -101,13 +101,24 @@ function SettingsView() {
           <div className="flex items-center gap-2">
             <GithubIcon className="size-5" />
             <h2 className="font-semibold">GitHub account</h2>
+            {data?.github.account_connected && (
+              <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-pass/15 px-2.5 py-0.5 text-xs font-medium text-pass ring-1 ring-inset ring-pass/30">
+                <CheckCircle2 className="size-3.5" /> Connected
+              </span>
+            )}
           </div>
           <p className="mt-2 text-sm text-muted">
             Connect the GitHub account you push with. ShipGate uses it only to confirm you can push to a repository before linking it to the
             GitHub App.
           </p>
+          {data?.github.account_connected && (
+            <p className="mt-2 text-sm text-muted">
+              Next: open a project and use its <span className="font-medium text-fg">GitHub App</span> card to install the app and press{" "}
+              <span className="font-medium text-fg">Link repository</span>. Private repositories can only be scanned after that.
+            </p>
+          )}
           <a href={apiUrl("/api/v1/auth/github?mode=link")} className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-line px-4 text-sm font-medium transition-colors hover:bg-hover">
-            <GithubIcon className="size-4" /> Connect GitHub
+            <GithubIcon className="size-4" /> {data?.github.account_connected ? "Reconnect GitHub" : "Connect GitHub"}
           </a>
         </section>
 
