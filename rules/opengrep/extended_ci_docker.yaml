@@ -1,0 +1,46 @@
+# Extended rules: software supply chain (OWASP A03:2025) in GitHub Actions
+# workflows and Dockerfiles. Reported under check 13 (dependencies) or
+# check 2 (env_vars).
+rules:
+  - id: sg-gha-pull-request-target-checkout
+    languages: [generic]
+    severity: ERROR
+    message: A workflow runs on pull_request_target and checks out the pull request's code, so a stranger's PR can run code with your repository secrets.
+    metadata: { shipgate_check: dependencies, shipgate_severity: critical, confidence: medium, remediation: "Use on: pull_request for untrusted code, or never check out github.event.pull_request.head.* in a pull_request_target workflow." }
+    paths: { include: [".github/workflows/*.yml", ".github/workflows/*.yaml"] }
+    pattern-regex: (?s)\bpull_request_target\b.*\bref:\s*\$\{\{\s*github\.event\.pull_request\.head\.(sha|ref)\s*\}\}
+  - id: sg-gha-script-injection
+    languages: [generic]
+    severity: ERROR
+    message: A workflow puts text an outsider controls (issue or PR title, body, branch name, comment) straight into a shell command, so they can run any command in your CI.
+    metadata: { shipgate_check: dependencies, shipgate_severity: high, confidence: high, remediation: "Pass the value through env: (e.g. TITLE: ${{ github.event.issue.title }}) and use \"$TITLE\" in the script." }
+    paths: { include: [".github/workflows/*.yml", ".github/workflows/*.yaml"] }
+    pattern-regex: \$\{\{\s*github\.(event\.(issue\.(title|body)|pull_request\.(title|body|head\.ref|head\.label)|comment\.body|review\.body|review_comment\.body|discussion\.(title|body)|head_commit\.message|commits\[\d*\]\.message|pages\[\d*\]\.page_name)|head_ref)\s*\}\}
+  - id: sg-gha-unpinned-action
+    languages: [generic]
+    severity: INFO
+    message: A third-party GitHub Action is pinned to a branch or tag instead of a commit SHA, so whoever controls that action can change what runs in your CI.
+    metadata: { shipgate_check: dependencies, shipgate_severity: low, confidence: medium, remediation: "Pin third-party actions to a full 40-character commit SHA (keep the version as a comment)." }
+    paths: { include: [".github/workflows/*.yml", ".github/workflows/*.yaml"] }
+    pattern-regex: (?m)^\s*-?\s*uses:\s*(?!actions/|github/|\./|docker://)[\w.-]+/[\w./-]+@(?![0-9a-f]{40}\b)[\w.-]+\s*$
+  - id: sg-gha-write-all-permissions
+    languages: [generic]
+    severity: WARNING
+    message: A workflow grants write-all permissions to its token, so any compromised step can push code or publish releases.
+    metadata: { shipgate_check: dependencies, shipgate_severity: medium, confidence: high, remediation: "Set permissions: contents: read at the top of the workflow and grant writes only to the job that needs them." }
+    paths: { include: [".github/workflows/*.yml", ".github/workflows/*.yaml"] }
+    pattern-regex: (?m)^\s*permissions:\s*write-all\s*$
+  - id: sg-dockerfile-secret-env
+    languages: [generic]
+    severity: ERROR
+    message: A Dockerfile bakes a secret into the image with ENV or ARG. Anyone who can pull the image can read it.
+    metadata: { shipgate_check: env_vars, shipgate_severity: high, confidence: high, remediation: "Pass secrets at runtime (environment or secret manager) or use BuildKit --mount=type=secret; rotate the exposed value." }
+    paths: { include: ["Dockerfile", "*.Dockerfile", "Dockerfile.*", "**/Dockerfile"] }
+    pattern-regex: (?im)^\s*(ENV|ARG)\s+[A-Z0-9_]*(SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*(\s*=\s*|\s+)(?!\$)["']?[^\s"'$]{6,}
+  - id: sg-dockerfile-curl-pipe-shell
+    languages: [generic]
+    severity: WARNING
+    message: A Dockerfile downloads a script and pipes it straight into a shell, so whoever controls that URL controls your image.
+    metadata: { shipgate_check: dependencies, shipgate_severity: medium, confidence: high, remediation: "Download to a file, check its SHA-256 against a pinned value, then run it." }
+    paths: { include: ["Dockerfile", "*.Dockerfile", "Dockerfile.*", "**/Dockerfile"] }
+    pattern-regex: (?im)^\s*RUN\b.*\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(ba|z)?sh\b

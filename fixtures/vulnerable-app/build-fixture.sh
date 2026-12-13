@@ -7,6 +7,7 @@ rm -rf "$DEST" && mkdir -p "$DEST"
 cp -R "$SRC/." "$DEST/"
 mv "$DEST/gitignore.txt" "$DEST/.gitignore"
 mv "$DEST/env.txt" "$DEST/.env"
+mkdir -p "$DEST/.github/workflows" && mv "$DEST/github-triage.yml.txt" "$DEST/.github/workflows/triage.yml"
 
 rand() { (set +o pipefail; LC_ALL=C tr -dc "$1" </dev/urandom 2>/dev/null | head -c "$2"); }
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }

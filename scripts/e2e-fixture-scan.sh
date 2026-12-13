@@ -100,6 +100,13 @@ expect = {
     "unauthenticated admin API": "reachable without logging in",
     "MD5 password hashing": "md5",
     "SQL injection": "SQL injection",
+    "unsigned webhook": "webhook route trusts the request",
+    "SSRF": "fetches a URL that comes from the request",
+    "open redirect": "redirects to a URL taken from the request",
+    "fail-open auth": "lets the request through when token verification throws",
+    "AI key in the browser": "AI SDK client is created with dangerouslyAllowBrowser",
+    "CI script injection": "puts text an outsider controls",
+    "secret baked into Docker image": "bakes a secret into the image",
 }
 for what, needle in expect.items():
     if not any(needle in t for t in titles):

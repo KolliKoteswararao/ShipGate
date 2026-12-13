@@ -34,3 +34,13 @@ Planted flaws (check number → flaw):
 | 16 | string-concatenated SQL, `sslmode=disable`, `postgres` superuser in `DATABASE_URL` |
 | 17 | MD5 password hashing, bcrypt cost 8 |
 | 18 | GitHub token committed then deleted (still in history) |
+
+Extended rules (reported inside the checks above):
+
+| # | Flaw |
+|---|------|
+| 1 | `NEXT_PUBLIC_OPENAI_API_KEY` with `dangerouslyAllowBrowser: true` (`app/components/Assistant.tsx`) |
+| 2 | `ENV SESSION_SECRET=...` baked into the `Dockerfile` |
+| 4 | API auth that calls `next()` when `jwt.verify` throws (`routes/integrations.js`) |
+| 9 | Stripe webhook without signature check, link preview that fetches any URL (SSRF), `?next=` open redirect |
+| 13 | `.github/workflows/triage.yml`: issue title in a shell command, `write-all` token, action pinned to `@main`; `curl \| bash` in the `Dockerfile` |

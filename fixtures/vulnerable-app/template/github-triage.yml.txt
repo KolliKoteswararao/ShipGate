@@ -1,0 +1,12 @@
+name: triage
+on:
+  issues:
+    types: [opened]
+permissions: write-all
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: acme-bots/auto-label@main
+      - run: echo "New issue: ${{ github.event.issue.title }}" >> triage.log

@@ -664,6 +664,52 @@ mod tests {
         assert!(finished("x", &out(Some(0), true)).is_err());
     }
 
+    /// Every shipped opengrep rule must name a real check and severity, or its
+    /// matches would be silently dropped (or mis-scored) by `parse_opengrep`.
+    #[test]
+    fn every_opengrep_rule_names_a_real_check_and_severity() {
+        use crate::engine::types::{CheckKey, Severity};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules/opengrep");
+        let mut rules = 0;
+        for entry in std::fs::read_dir(&dir).expect("rules/opengrep exists") {
+            let path = entry.expect("readable entry").path();
+            let text = std::fs::read_to_string(&path).expect("readable rule file");
+            let ids = text.matches("\n  - id: ").count();
+            let metas: Vec<&str> = text
+                .lines()
+                .filter(|l| l.trim_start().starts_with("metadata:"))
+                .collect();
+            assert_eq!(
+                ids,
+                metas.len(),
+                "{}: every rule needs metadata",
+                path.display()
+            );
+            for m in metas {
+                let field = |name: &str| {
+                    m.split(&format!("{name}: "))
+                        .nth(1)
+                        .and_then(|r| r.split([',', ' ', '}']).next())
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                let check = field("shipgate_check");
+                assert!(
+                    CheckKey::parse(&check).is_some() && check != "full_audit",
+                    "{}: unknown check {check:?}",
+                    path.display()
+                );
+                assert!(
+                    Severity::parse(&field("shipgate_severity")).is_some(),
+                    "{}: {m}",
+                    path.display()
+                );
+                rules += 1;
+            }
+        }
+        assert!(rules >= 50, "expected the full rule set, found {rules}");
+    }
+
     #[test]
     fn opengrep_results_map_to_checks() {
         let raw = br#"{"results":[{"check_id":"rules.opengrep.sg-md5-password","path":"/work/repo/routes/users.js",

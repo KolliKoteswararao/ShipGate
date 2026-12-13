@@ -1,0 +1,242 @@
+# Extended rules (post-Phase 4 gap analysis): OWASP Top 10:2025 and LLM Top 10
+# items that AI-built apps commonly get wrong. Each rule reports under one of
+# the existing 19 checks via metadata.shipgate_check.
+rules:
+  # ---------------------------------------------------------------- webhooks
+  - id: sg-express-webhook-no-signature
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A webhook route trusts the request without verifying its signature. Anyone can send a fake "payment succeeded" or "push" event to it.
+    metadata: { shipgate_check: api_endpoints, shipgate_severity: high, confidence: medium, remediation: "Verify the provider's signature on the raw body before trusting the event: stripe.webhooks.constructEvent(rawBody, sig, secret), or an HMAC with crypto.timingSafeEqual for GitHub, Clerk/Svix and others." }
+    patterns:
+      - pattern-either:
+          - pattern: $APP.post($PATH, ..., ($REQ, $RES, ...) => { ... })
+          - pattern: $APP.post($PATH, ..., async ($REQ, $RES, ...) => { ... })
+          - pattern: $APP.post($PATH, ..., function ($REQ, $RES, ...) { ... })
+          - pattern: $APP.post($PATH, ..., async function ($REQ, $RES, ...) { ... })
+      - metavariable-regex: { metavariable: $PATH, regex: '(?i).*(webhook|/hooks?\b|stripe|razorpay|svix|clerk).*' }
+      - pattern-not-regex: (?i)(constructEvent|verifyWebhook|validateWebhook|webhooks?\.verify|timingSafeEqual|createHmac|svix|verifySignature|validateWebhookSignature)
+  - id: sg-next-webhook-no-signature
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A webhook route handler trusts the request without verifying its signature. Anyone can send a fake "payment succeeded" or "push" event to it.
+    metadata: { shipgate_check: api_endpoints, shipgate_severity: high, confidence: medium, remediation: "Read the raw body with await req.text() and verify it (stripe.webhooks.constructEvent, svix Webhook.verify, or an HMAC compared with crypto.timingSafeEqual) before parsing it." }
+    paths: { include: ["**/*webhook*/**", "**/*hook*/route.*", "**/api/stripe/**"] }
+    patterns:
+      - pattern-either:
+          - pattern: export async function POST(...) { ... }
+          - pattern: export function POST(...) { ... }
+      - pattern-not-regex: (?i)(constructEvent|verifyWebhook|validateWebhook|webhooks?\.verify|timingSafeEqual|createHmac|svix|verifySignature|validateWebhookSignature)
+
+  # -------------------------------------------------------------- AI / LLM
+  - id: sg-public-ai-key
+    languages: [generic]
+    severity: ERROR
+    message: An AI provider key is exposed to the browser through a public env variable. Anyone can copy it and run up your AI bill.
+    metadata: { shipgate_check: api_keys, shipgate_severity: critical, confidence: high, remediation: "Rename it without the NEXT_PUBLIC_/VITE_/REACT_APP_/EXPO_PUBLIC_ prefix, rotate the key, and call the AI provider only from your server with per-user rate limits." }
+    paths: { exclude: ["*.md", "*.lock", "package-lock.json"] }
+    pattern-regex: (?i)\b(NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC)_[A-Z0-9_]*(OPENAI|ANTHROPIC|CLAUDE|GEMINI|GOOGLE_AI|GROQ|MISTRAL|COHERE|DEEPSEEK|OPENROUTER|REPLICATE|TOGETHER|PERPLEXITY|XAI)[A-Z0-9_]*(KEY|TOKEN|SECRET)\b
+  - id: sg-ai-sdk-in-browser
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: An AI SDK client is created with dangerouslyAllowBrowser, so the API key ships to every visitor.
+    metadata: { shipgate_check: api_keys, shipgate_severity: critical, confidence: high, remediation: "Remove dangerouslyAllowBrowser, rotate the key, and move the AI call to a server route that authenticates and rate-limits the user." }
+    pattern: 'new $C({..., dangerouslyAllowBrowser: true, ...})'
+  - id: sg-llm-user-input-in-system-prompt
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: User input is placed inside the system prompt, so a user can rewrite your AI's instructions (prompt injection).
+    metadata: { shipgate_check: form_sanitization, shipgate_severity: medium, confidence: medium, remediation: "Keep the system prompt fixed; pass user text only as a user message, and never let model output trigger privileged actions without a server-side check." }
+    pattern-either:
+      - pattern: '{..., role: "system", content: `...${$REQ.body.$X}...`, ...}'
+      - pattern: '{..., role: "system", content: `...${$REQ.query.$X}...`, ...}'
+      - pattern: '{..., role: "system", content: "..." + $REQ.body.$X, ...}'
+      - pattern: '{..., system: `...${$REQ.body.$X}...`, ...}'
+      - pattern: '{..., system: "..." + $REQ.body.$X, ...}'
+
+  # -------------------------------------------------------------------- SSRF
+  - id: sg-ssrf-user-url
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The server fetches a URL that comes from the request (SSRF). An attacker can make your server call internal services or cloud metadata endpoints and read the response.
+    metadata: { shipgate_check: api_endpoints, shipgate_severity: high, confidence: medium, remediation: "Only fetch URLs whose host is on an allowlist; resolve the host and block private, loopback and link-local addresses (169.254.169.254) before connecting, and disable redirects." }
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.body
+      - pattern: $REQ.params
+      - pattern: $U.searchParams.get(...)
+      - pattern: (await $REQ.json())
+      - pattern: (await $REQ.formData()).get(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: axios.$M($URL, ...)
+              - pattern: got($URL, ...)
+              - pattern: got.$M($URL, ...)
+              - pattern: http.get($URL, ...)
+              - pattern: https.get($URL, ...)
+              - pattern: http.request($URL, ...)
+              - pattern: https.request($URL, ...)
+              - pattern: needle($M, $URL, ...)
+          - focus-metavariable: $URL
+  - id: sg-python-ssrf-user-url
+    languages: [python]
+    severity: ERROR
+    message: The server fetches a URL that comes from the request (SSRF). An attacker can make your server call internal services or cloud metadata endpoints and read the response.
+    metadata: { shipgate_check: api_endpoints, shipgate_severity: high, confidence: medium, remediation: "Only fetch URLs whose host is on an allowlist; resolve the host and block private, loopback and link-local addresses before connecting, and disable redirects." }
+    mode: taint
+    pattern-sources:
+      - pattern: request.args
+      - pattern: request.form
+      - pattern: request.get_json(...)
+      - pattern: request.json
+      - pattern: request.GET
+      - pattern: request.POST
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$M($URL, ...)
+              - pattern: httpx.$M($URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+              - pattern: urlopen($URL, ...)
+          - focus-metavariable: $URL
+
+  # ----------------------------------------------------------- open redirect
+  - id: sg-open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The app redirects to a URL taken from the request (open redirect). Phishing links can use your domain to send users anywhere.
+    metadata: { shipgate_check: api_endpoints, shipgate_severity: medium, confidence: medium, remediation: "Redirect only to relative paths that start with a single '/', or to hosts on an allowlist." }
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.body
+      - pattern: $REQ.params
+      - pattern: $U.searchParams.get(...)
+    pattern-sanitizers:
+      - pattern: $X.startsWith("/")
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($URL)
+              - pattern: $RES.redirect($CODE, $URL)
+              - pattern: redirect($URL)
+              - pattern: NextResponse.redirect($URL, ...)
+              - pattern: Response.redirect($URL, ...)
+          - focus-metavariable: $URL
+
+  # ---------------------------------------------------------------- uploads
+  - id: sg-multer-no-limits
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: File uploads accept any type and size. Attackers can fill your disk or upload HTML/SVG files that run scripts on your domain.
+    metadata: { shipgate_check: form_sanitization, shipgate_severity: medium, confidence: high, remediation: "Set limits: { fileSize } and a fileFilter that allows only the MIME types you need; store uploads outside the web root or in object storage with a random name." }
+    pattern-either:
+      - patterns:
+          - pattern: 'multer({...})'
+          - pattern-not: 'multer({..., limits: $L, ...})'
+      - pattern: multer()
+  - id: sg-uploads-served-statically
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The uploads folder is served directly from your domain, so an uploaded HTML or SVG file runs as your site.
+    metadata: { shipgate_check: form_sanitization, shipgate_severity: medium, confidence: medium, remediation: "Serve user uploads from a separate domain or object storage with Content-Disposition: attachment and X-Content-Type-Options: nosniff." }
+    patterns:
+      - pattern-either:
+          - pattern: $APP.use($P, express.static($DIR, ...))
+          - pattern: $APP.use(express.static($DIR, ...))
+      - pattern-regex: (?i)static\([^)]*upload
+
+  # ------------------------------------------------------------- cookies
+  - id: sg-cookie-insecure-flags
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A cookie is set with Secure turned off or SameSite=None without Secure, so it can leak over plain HTTP or be sent on cross-site requests.
+    metadata: { shipgate_check: authentication, shipgate_severity: medium, confidence: high, remediation: "Set cookies with { httpOnly: true, secure: true, sameSite: 'lax' } (or 'strict')." }
+    pattern-either:
+      - pattern: '$RES.cookie($N, $V, {..., secure: false, ...})'
+      - pattern: '$C.set($N, $V, {..., secure: false, ...})'
+      - patterns:
+          - pattern-either:
+              - pattern: '$RES.cookie($N, $V, {..., sameSite: "none", ...})'
+              - pattern: '$C.set($N, $V, {..., sameSite: "none", ...})'
+          - pattern-not: '$F($N, $V, {..., secure: true, ...})'
+  - id: sg-session-cookie-no-flags
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A session or auth cookie is set without an options object, so it gets no HttpOnly, Secure or SameSite protection.
+    metadata: { shipgate_check: authentication, shipgate_severity: medium, confidence: medium, remediation: "Pass { httpOnly: true, secure: true, sameSite: 'lax', maxAge } when setting session cookies." }
+    patterns:
+      - pattern: $RES.cookie($N, $V)
+      - metavariable-regex: { metavariable: $N, regex: '(?i).*(session|token|auth|jwt|sid).*' }
+
+  # -------------------------------------------------- fail-open auth checks
+  - id: sg-auth-fail-open
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The auth check lets the request through when token verification throws, so a broken or forged token still gets in (fail-open).
+    metadata: { shipgate_check: authentication, shipgate_severity: high, confidence: high, remediation: "In the catch block, respond 401 and return; never call next() or return true when verification fails." }
+    pattern-either:
+      - pattern: |
+          try { ... $JWT.verify(...); ... } catch ($E) { ... next(); ... }
+      - pattern: |
+          try { ... $JWT.verify(...); ... } catch ($E) { ... return next(); }
+      - pattern: |
+          try { ... $JWT.verify(...); ... } catch ($E) { ... return true; }
+      - pattern: |
+          try { ... await $JWT.verify(...); ... } catch ($E) { ... next(); ... }
+      - pattern: |
+          try { ... await $JWT.verify(...); ... } catch ($E) { ... return true; }
+  - id: sg-jwt-decode-for-auth
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Auth middleware decodes a JWT without verifying its signature, so anyone can forge a token with any user id or role.
+    metadata: { shipgate_check: authentication, shipgate_severity: high, confidence: medium, remediation: "Use jwt.verify(token, secret, { algorithms: ['HS256'] }) (or jose jwtVerify) instead of jwt.decode for anything that grants access." }
+    patterns:
+      - pattern-either:
+          - pattern-inside: function $F($REQ, $RES, $NEXT) { ... }
+          - pattern-inside: async function $F($REQ, $RES, $NEXT) { ... }
+          - pattern-inside: ($REQ, $RES, $NEXT) => { ... }
+          - pattern-inside: async ($REQ, $RES, $NEXT) => { ... }
+      - pattern-either:
+          - pattern: jwt.decode($T, ...)
+          - pattern: jsonwebtoken.decode($T, ...)
+          - pattern: jwtDecode($T)
+
+  - id: sg-catch-all-error-leaks
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: An error handler sends the raw error (message or stack) to the client, which leaks internals attackers use to plan the next step.
+    metadata: { shipgate_check: debug_mode, shipgate_severity: low, confidence: medium, remediation: "Log the error on the server and send a generic message with a request id." }
+    pattern-either:
+      - pattern: '$RES.status($C).json({..., error: $E.stack, ...})'
+      - pattern: $RES.status($C).send($E.stack)
+      - pattern: '$RES.json({..., stack: $E.stack, ...})'
+
+  # ------------------------------------------------------ sensitive logging
+  - id: sg-log-sensitive-data
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Passwords, tokens or auth headers are written to logs, where hosting dashboards, log tools and support staff can read them.
+    metadata: { shipgate_check: debug_mode, shipgate_severity: medium, confidence: medium, remediation: "Never log credentials; log a user id or a redacted value instead." }
+    pattern-either:
+      - pattern: console.$L(..., $REQ.body.password, ...)
+      - pattern: console.$L(..., $REQ.headers.authorization, ...)
+      - pattern: console.$L(..., $REQ.headers.cookie, ...)
+      - pattern: console.$L(..., process.env)
+      - pattern: console.$L(..., $REQ.body, ...)
+      - patterns:
+          - pattern: console.$L(..., $V, ...)
+          - metavariable-regex: { metavariable: $V, regex: '(?i)^(password|passwd|secret|apiKey|api_key|accessToken|refreshToken|privateKey)$' }
+
+  # -------------------------------------------------- third-party scripts
+  - id: sg-script-without-sri
+    languages: [generic]
+    severity: INFO
+    message: A third-party script is loaded from a CDN without integrity (SRI). If that CDN is compromised, the attacker's code runs on your site.
+    metadata: { shipgate_check: security_headers, shipgate_severity: low, confidence: medium, remediation: "Add integrity=\"sha384-...\" and crossorigin=\"anonymous\", or self-host the script." }
+    paths: { include: ["*.html", "*.htm", "*.jsx", "*.tsx", "*.vue", "*.svelte", "*.astro", "*.ejs", "*.hbs"] }
+    pattern-regex: (?i)<script\b(?![^>]*\bintegrity\s*=)[^>]*\bsrc\s*=\s*["']https?://[^"']+["'][^>]*>

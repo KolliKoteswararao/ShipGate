@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde_json::json;
 
-use super::{ScanCtx, Sources};
+use super::{add_rules, ScanCtx, Sources};
 use crate::engine::registry::{is_new, Verdict};
 use crate::engine::types::{CheckKey, CheckResult, FindingDraft, Severity};
 
@@ -108,6 +108,8 @@ pub async fn dependencies(ctx: &ScanCtx) -> CheckResult {
         }
         Err(e) => src.failed("registry-verifier", &e),
     }
+    // Supply-chain rules: CI workflows and Dockerfiles (OWASP A03:2025).
+    add_rules(ctx, key, &mut r, &mut src).await;
     src.finish(r, "no dependency data available")
 }
 
