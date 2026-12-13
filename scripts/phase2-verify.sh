@@ -65,6 +65,9 @@ fi
 
 step "6/8 Starting ShipGate (database, cache, API, worker, web)"
 "${COMPOSE[@]}" up -d --build
+# Always restart the worker so it picks up the current Docker socket and group
+# (a long-running worker can keep a stale one after Docker Desktop restarts).
+"${COMPOSE[@]}" up -d --no-deps --force-recreate worker
 printf 'waiting for the API'
 for _ in $(seq 1 90); do
   curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 && break
@@ -72,6 +75,25 @@ for _ in $(seq 1 90); do
 done
 echo
 curl -fsS http://127.0.0.1:8080/healthz >/dev/null || die "API did not start. Show its log with: docker compose -f infra/docker-compose.yml --env-file .env logs api"
+
+echo "checking the worker can start scan sandboxes"
+PROBE="sg-preflight-$$"
+worker_docker() { "${COMPOSE[@]}" exec -T worker docker "$@" 2>&1; }
+if ! OUT="$(worker_docker volume create "$PROBE")" \
+   || ! OUT="$(worker_docker run --rm --network none --read-only --cap-drop ALL \
+                 --security-opt no-new-privileges --mount "type=volume,source=$PROBE,target=/work" \
+                 --entrypoint true shipgate-scanner-runner:latest)"; then
+  worker_docker volume rm --force "$PROBE" >/dev/null || true
+  echo
+  echo "STOPPED: the worker cannot use Docker, so every repo check would be skipped."
+  echo "Docker said:"
+  echo "$OUT" | sed 's/^/    /'
+  echo "Socket group in .env: $(grep '^DOCKER_GID=' .env | cut -d= -f2)   socket group seen by containers: $SOCK_GID"
+  echo "Paste everything above into the chat."
+  exit 1
+fi
+worker_docker volume rm --force "$PROBE" >/dev/null || true
+echo "    worker can start scan sandboxes"
 
 step "7/8 Applying database migrations"
 "${COMPOSE[@]}" exec -T postgres /usr/local/bin/shipgate-migrate

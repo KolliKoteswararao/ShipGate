@@ -29,7 +29,14 @@ fn finished(step: &'static str, out: &docker_sandbox::RunOutput) -> Result<(), S
     if out.timed_out {
         return Err(ScannerError::Timeout(step));
     }
-    Ok(())
+    // Scanners use small exit codes (0 clean, 1 findings). `None` means a
+    // signal, 125 means Docker could not create the container, 126/127 mean
+    // the entrypoint could not run, and 128+N is a kill (137 = OOM). Empty
+    // output from any of those must never read as a clean pass.
+    match out.exit_code {
+        Some(code) if code < 125 => Ok(()),
+        _ => Err(ScannerError::Failed(step)),
+    }
 }
 
 // ---------------------------------------------------------------- opengrep
@@ -639,6 +646,23 @@ pub async fn auth_sim(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_container_that_never_ran_is_never_a_clean_result() {
+        let out = |exit_code, timed_out| docker_sandbox::RunOutput {
+            exit_code,
+            stdout: Vec::new(),
+            stderr: String::new(),
+            timed_out,
+            elapsed: std::time::Duration::ZERO,
+        };
+        assert!(finished("x", &out(Some(0), false)).is_ok());
+        assert!(finished("x", &out(Some(1), false)).is_ok());
+        for bad in [Some(125), Some(126), Some(127), Some(137), None] {
+            assert!(finished("x", &out(bad, false)).is_err(), "{bad:?}");
+        }
+        assert!(finished("x", &out(Some(0), true)).is_err());
+    }
 
     #[test]
     fn opengrep_results_map_to_checks() {

@@ -129,6 +129,8 @@ pub enum SandboxError {
     Spawn(#[from] std::io::Error),
     #[error("invalid sandbox argument")]
     InvalidArgument,
+    #[error("docker refused the request")]
+    Unavailable,
 }
 
 /// Docker object names we create: `sg-<step>-<uuid>`.
@@ -301,6 +303,12 @@ pub async fn run(cfg: &SandboxConfig, spec: RunSpec) -> Result<RunOutput, Sandbo
     let stderr = String::from_utf8_lossy(&stderr_raw).into_owned();
     let elapsed = started.elapsed();
     tracing::info!(step = spec.step, exit = ?exit_code, timed_out, ms = elapsed.as_millis() as u64, "sandbox finished");
+    if exit_code.is_some_and(|c| c >= 125) {
+        // 125-127 come from Docker itself (daemon refused, image missing,
+        // entrypoint not runnable); its own message says why. Inputs travel
+        // over stdin, so this never contains credentials.
+        tracing::warn!(step = spec.step, exit = ?exit_code, docker_error = %docker_message(&stderr), "sandbox could not start");
+    }
     Ok(RunOutput {
         exit_code,
         stdout,
@@ -320,34 +328,55 @@ pub async fn kill(cfg: &SandboxConfig, name: &str) {
         .await;
 }
 
+/// First line of Docker's own error output, trimmed and length-capped for logs.
+fn docker_message(stderr: &str) -> String {
+    let line = stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("(no output)");
+    line.chars().take(300).collect()
+}
+
+/// Runs a short docker CLI management command; on failure returns Docker's message.
+async fn docker_cmd(cfg: &SandboxConfig, args: &[&str]) -> Result<(), String> {
+    match Command::new(&cfg.docker_bin)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .await
+    {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => Err(docker_message(&String::from_utf8_lossy(&o.stderr))),
+        Err(e) => Err(format!("could not start the docker CLI: {e}")),
+    }
+}
+
 /// Creates a per-scan workspace volume.
 pub async fn create_volume(cfg: &SandboxConfig, name: &str) -> Result<(), SandboxError> {
-    let st = Command::new(&cfg.docker_bin)
-        .args(["volume", "create", "--label", "shipgate.workspace=1", name])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await?;
-    if st.success() {
-        Ok(())
-    } else {
-        Err(SandboxError::InvalidArgument)
-    }
+    docker_cmd(
+        cfg,
+        &["volume", "create", "--label", "shipgate.workspace=1", name],
+    )
+    .await
+    .map_err(|msg| {
+        tracing::warn!(volume = name, docker_error = %msg, "failed to create scan workspace volume");
+        SandboxError::Unavailable
+    })
 }
 
 /// Destroys a per-scan workspace volume (and the cloned code with it).
 pub async fn remove_volume(cfg: &SandboxConfig, name: &str) {
-    let ok = Command::new(&cfg.docker_bin)
-        .args(["volume", "rm", "--force", name])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !ok {
-        tracing::warn!(volume = name, "failed to remove scan workspace volume");
+    if let Err(msg) = docker_cmd(cfg, &["volume", "rm", "--force", name]).await {
+        tracing::warn!(volume = name, docker_error = %msg, "failed to remove scan workspace volume");
     }
+}
+
+/// Startup self-check: can this process reach the Docker daemon at all?
+pub async fn self_check(cfg: &SandboxConfig) -> Result<(), String> {
+    docker_cmd(cfg, &["version", "--format", "{{.Server.APIVersion}}"]).await
 }
 
 #[cfg(test)]
@@ -406,6 +435,16 @@ mod tests {
         let a = build_args(&spec, "sg-x").unwrap().join(" ");
         assert!(a.contains("--dns 127.0.0.1"));
         assert!(a.contains("--add-host app.example.com:93.184.216.34"));
+    }
+
+    #[test]
+    fn docker_errors_are_one_capped_line() {
+        assert_eq!(
+            docker_message("\n  permission denied while trying to connect\nmore\n"),
+            "permission denied while trying to connect"
+        );
+        assert_eq!(docker_message(""), "(no output)");
+        assert_eq!(docker_message(&"x".repeat(1000)).len(), 300);
     }
 
     #[test]

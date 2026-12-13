@@ -113,6 +113,14 @@ async fn run() -> anyhow::Result<()> {
             .timeout(std::time::Duration::from_secs(15))
             .user_agent("ShipGate-Registry-Verifier/0.1 (+https://shipgate.dev)")
             .build()?;
+        // Say loudly, once, if scans will not be able to start any sandbox.
+        match shipgate_api::engine::docker_sandbox::self_check(&state.cfg.sandbox).await {
+            Ok(()) => tracing::info!("docker reachable; scan sandboxes can start"),
+            Err(msg) => tracing::error!(
+                docker_error = %msg,
+                "docker is NOT reachable from the worker; every repo and live-probe scan will be skipped until this is fixed"
+            ),
+        }
         queue::spawn_workers(WorkerDeps {
             db: state.db.clone(),
             redis: state.redis.clone(),
