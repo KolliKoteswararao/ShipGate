@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO oauth_accounts (user_id, provider, provider_account_id, encrypted_access_token, nonce)\n           VALUES ($1, $2, $3, $4, $5)\n           ON CONFLICT (provider, provider_account_id)\n           DO UPDATE SET encrypted_access_token = EXCLUDED.encrypted_access_token, nonce = EXCLUDED.nonce\n           WHERE oauth_accounts.user_id = EXCLUDED.user_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b6621e5f37aa6c48ce58a2ba9189334286b746240d1965a06f79439cc9140ed"
+}

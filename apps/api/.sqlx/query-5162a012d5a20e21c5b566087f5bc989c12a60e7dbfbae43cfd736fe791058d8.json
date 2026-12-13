@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scans (project_id, org_id, target_repo, scan_mode) VALUES ($1, $2, 'x/y', 'full')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5162a012d5a20e21c5b566087f5bc989c12a60e7dbfbae43cfd736fe791058d8"
+}

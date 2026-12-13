@@ -1,0 +1,11 @@
+# cargo-audit policy. Each ignore must say why it cannot affect the binary.
+[advisories]
+ignore = [
+  # rsa (Marvin attack): only referenced by sqlx-mysql. The MySQL driver is not
+  # enabled, so the crate is listed in Cargo.lock but never compiled
+  # (`cargo tree -i rsa` prints nothing). Re-check whenever sqlx features change.
+  "RUSTSEC-2023-0071",
+  # libsqlite3-sys (bundled SQLite CVE): only referenced by sqlx-sqlite, which is
+  # not enabled; never compiled (`cargo tree -i libsqlite3-sys` prints nothing).
+  "RUSTSEC-2026-0459",
+]

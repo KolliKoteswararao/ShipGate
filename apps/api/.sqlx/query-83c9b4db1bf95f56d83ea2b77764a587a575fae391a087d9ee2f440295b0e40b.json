@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scan_findings (scan_id, check_number, check_key, status, severity, title,\n                                              plain_english_impact, remediation_steps)\n                   VALUES ($1, 1, 'api_keys', 'fail', 'critical', 'Leaked key', 'impact', 'rotate')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83c9b4db1bf95f56d83ea2b77764a587a575fae391a087d9ee2f440295b0e40b"
+}

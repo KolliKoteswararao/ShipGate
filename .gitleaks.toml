@@ -1,0 +1,47 @@
+# ShipGate secret-scanning policy (gitleaks v8). Used by the pre-commit hook
+# (scripts/hooks/pre-commit) and CI. Extends the upstream default ruleset with
+# rules for the providers ShipGate itself integrates with.
+title = "ShipGate gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "anthropic-api-key"
+description = "Anthropic API key"
+regex = '''sk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_\-]{80,}'''
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "razorpay-key-secret"
+description = "Razorpay key id paired with a secret"
+regex = '''rzp_(?:live|test)_[A-Za-z0-9]{14}'''
+keywords = ["rzp_live_", "rzp_test_"]
+
+[[rules]]
+id = "supabase-service-role-jwt"
+description = "Supabase service_role JWT"
+regex = '''eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]*c2VydmljZV9yb2xl[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{20,}'''
+keywords = ["eyJ"]
+
+[[rules]]
+id = "shipgate-env-secret-assignment"
+description = "A ShipGate secret variable assigned a literal value"
+regex = '''(?m)^[ \t]*(?:JWT_SIGNING_SECRET|ENCRYPTION_MASTER_KEY|GITHUB_CLIENT_SECRET|GITHUB_WEBHOOK_SECRET|GITHUB_APP_PRIVATE_KEY_BASE64|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|RAZORPAY_KEY_SECRET|RAZORPAY_WEBHOOK_SECRET|ANTHROPIC_API_KEY|POSTGRES_PASSWORD|SHIPGATE_APP_DB_PASSWORD|REDIS_PASSWORD)[ \t]*=[ \t]*["']?([^\s"'#]{8,})'''
+secretGroup = 1
+keywords = ["_SECRET", "_KEY", "_PASSWORD"]
+
+[[rules]]
+id = "postgres-url-with-password"
+description = "Postgres connection string with an inline password"
+regex = '''postgres(?:ql)?://[^:\s/]+:([^@\s$<>{}]{8,})@'''
+secretGroup = 1
+keywords = ["postgres://", "postgresql://"]
+
+[allowlist]
+description = "Generated metadata and lockfiles contain hashes, not secrets"
+paths = [
+  '''apps/api/\.sqlx/.*\.json''',
+  '''(^|/)Cargo\.lock$''',
+  '''(^|/)package-lock\.json$''',
+]

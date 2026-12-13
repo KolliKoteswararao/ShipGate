@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scans (id, target_url, scan_mode) VALUES ($1, 'https://example.com', 'guest')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "07fa3c7bf7cae40dc8f0c54820e100c52528c861a595cedb57e955077e94428b"
+}

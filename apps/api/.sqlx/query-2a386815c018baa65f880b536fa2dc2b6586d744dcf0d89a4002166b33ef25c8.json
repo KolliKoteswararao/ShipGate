@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT current_user AS \"role!\", rolsuper AS \"is_super!\", rolbypassrls AS \"bypass!\"\n           FROM pg_roles WHERE rolname = current_user",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role!",
+        "type_info": "Name"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_super!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "bypass!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "2a386815c018baa65f880b536fa2dc2b6586d744dcf0d89a4002166b33ef25c8"
+}

@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT users AS \"users!\", organizations AS \"organizations!\", projects AS \"projects!\",\n                          scans_total AS \"scans_total!\", scans_last_24h AS \"scans_last_24h!\",\n                          active_sessions AS \"active_sessions!\"\n                   FROM app.admin_metrics()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "users!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "organizations!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "projects!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "scans_total!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "scans_last_24h!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "active_sessions!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "97d7258f64ed98db961630942409b8c1d85ade0f1ec5e683eb79a10494607018"
+}

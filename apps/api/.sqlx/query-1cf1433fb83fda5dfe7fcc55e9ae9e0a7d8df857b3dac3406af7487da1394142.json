@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET password_hash = NULL, email_verified = true WHERE id = $1 AND email_verified = false",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1cf1433fb83fda5dfe7fcc55e9ae9e0a7d8df857b3dac3406af7487da1394142"
+}

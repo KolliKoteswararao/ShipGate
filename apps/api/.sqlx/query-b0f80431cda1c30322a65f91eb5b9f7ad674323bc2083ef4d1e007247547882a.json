@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projects (org_id, name, slug) VALUES ($1, 'evil', $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b0f80431cda1c30322a65f91eb5b9f7ad674323bc2083ef4d1e007247547882a"
+}

@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+# Blocks any commit that introduces a secret. Install with scripts/install-hooks.sh
+set -eu
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed (https://github.com/gitleaks/gitleaks#installing)." >&2
+  echo "pre-commit: refusing to commit without secret scanning." >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner --config "$(git rev-parse --show-toplevel)/.gitleaks.toml"

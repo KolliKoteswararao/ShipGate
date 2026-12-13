@@ -1,0 +1,104 @@
+//! Router assembly: every route, its rate limit, and the global layer stack.
+
+use std::time::Duration;
+
+use axum::extract::DefaultBodyLimit;
+use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
+use axum::middleware::{from_fn, from_fn_with_state};
+use axum::routing::{get, post};
+use axum::Router;
+use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_http::limit::RequestBodyLimitLayer;
+use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::timeout::TimeoutLayer;
+use tower_http::trace::TraceLayer;
+
+use crate::error::{not_found, panic_response, request_context};
+use crate::middleware::rate_limit::{enforce, policies, Policy};
+use crate::middleware::{
+    auth::csrf_origin_guard, rbac::admin_guard, security_headers::security_headers,
+};
+use crate::routes::{admin, auth, health};
+use crate::state::AppState;
+
+pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+pub fn build_router(state: AppState) -> Router {
+    let rl = |policy: Policy| from_fn_with_state((state.clone(), policy), enforce);
+    let auth_routes = Router::new()
+        .route(
+            "/register",
+            post(auth::register).layer(rl(policies::REGISTER)),
+        )
+        .route("/login", post(auth::login).layer(rl(policies::LOGIN)))
+        .route("/refresh", post(auth::refresh).layer(rl(policies::REFRESH)))
+        .route("/logout", post(auth::logout).layer(rl(policies::MUTATION)))
+        .route(
+            "/github",
+            get(auth::github_start).layer(rl(policies::OAUTH)),
+        )
+        .route(
+            "/github/callback",
+            get(auth::github_callback).layer(rl(policies::OAUTH)),
+        );
+
+    let api_v1 = Router::new()
+        .nest("/auth", auth_routes)
+        .route("/me", get(auth::me))
+        .layer(from_fn_with_state(state.clone(), csrf_origin_guard));
+
+    let admin_routes = Router::new()
+        .route("/metrics", get(admin::metrics))
+        .layer(from_fn_with_state(state.clone(), admin_guard));
+
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(
+            state
+                .cfg
+                .allowed_origins
+                .iter()
+                .filter_map(|o| HeaderValue::from_str(o).ok()),
+        ))
+        .allow_credentials(true)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            HeaderName::from_static("x-request-id"),
+        ])
+        .expose_headers([
+            HeaderName::from_static("x-request-id"),
+            header::RETRY_AFTER,
+            HeaderName::from_static("ratelimit-limit"),
+            HeaderName::from_static("ratelimit-remaining"),
+        ])
+        .max_age(Duration::from_secs(600));
+
+    Router::new()
+        .route("/healthz", get(health::healthz))
+        .nest("/api/v1", api_v1)
+        .nest(&state.cfg.admin_route_prefix, admin_routes)
+        .fallback(not_found)
+        .method_not_allowed_fallback(not_found)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        // Router::layer: each call wraps the previous, so the LAST is outermost.
+        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ))
+        .layer(cors)
+        .layer(CatchPanicLayer::custom(panic_response))
+        .layer(from_fn(request_context))
+        .layer(from_fn(security_headers))
+        .layer(TraceLayer::new_for_http())
+        .layer(PropagateRequestIdLayer::x_request_id())
+        .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .with_state(state)
+}

@@ -1,0 +1,15 @@
+//! ShipGate API library crate (the binary in `main.rs` is a thin wrapper so
+//! integration tests can exercise the same code).
+
+#![forbid(unsafe_code)]
+
+pub mod app;
+pub mod config;
+pub mod crypto;
+pub mod db;
+pub mod error;
+pub mod middleware;
+pub mod password;
+pub mod routes;
+pub mod state;
+pub mod tokens;
