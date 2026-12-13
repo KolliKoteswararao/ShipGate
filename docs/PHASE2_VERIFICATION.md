@@ -1,5 +1,7 @@
 # Phase 2 verification gate: scan engine
 
+New to Docker or on Windows? Follow [PHASE2_WINDOWS_GUIDE.md](PHASE2_WINDOWS_GUIDE.md): one command (`bash scripts/phase2-verify.sh`) does all of the steps below.
+
 Run from the repository root, on top of a working Phase 1 setup (`.env` filled, see
 [PHASE1_VERIFICATION.md](PHASE1_VERIFICATION.md)). Needs Docker with Compose v2, Rust 1.85+,
 Node 22+, git, curl and python3.

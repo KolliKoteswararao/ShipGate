@@ -12,8 +12,11 @@
 set -euo pipefail
 API="${1:-http://127.0.0.1:8080}"
 ORIGIN="${E2E_ORIGIN:-http://localhost:3000}"
-GW="${DOCKER_GATEWAY:-$(docker network inspect bridge -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}')}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# The address containers use to reach this machine (Linux: docker0 gateway;
+# Docker Desktop on Mac/Windows: host.docker.internal's IP).
+. "$ROOT/scripts/lib/fixture-host.sh"
+GW="${FIXTURE_IP:-$(fixture_host_ip)}"
 WORK="$(mktemp -d)"
 cleanup() {
   [ -n "${FIX_PID:-}" ] && kill "$FIX_PID" 2>/dev/null || true
@@ -33,7 +36,7 @@ GIT_PID=$!
 (cd "$WORK/acme-notes" && PORT=4000 exec node server.js) >"$WORK/fixture.log" 2>&1 &
 FIX_PID=$!
 sleep 2
-curl -fsS -o /dev/null "http://$GW:4000/" || { echo "fixture server not reachable on $GW:4000"; exit 1; }
+curl -fsS -o /dev/null "http://127.0.0.1:4000/" || { echo "fixture server did not start on port 4000 (is something else using it?)"; cat "$WORK/fixture.log"; exit 1; }
 
 echo "==> submitting guest scan"
 BODY=$(cat <<JSON
