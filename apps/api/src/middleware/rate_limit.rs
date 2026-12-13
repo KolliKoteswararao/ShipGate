@@ -158,6 +158,21 @@ pub mod policies {
         window_secs: 600,
         key_by: KeyBy::UserOrIp,
     };
+    /// Starting a checkout session (each call creates a provider object).
+    pub const BILLING: Policy = Policy {
+        name: "billing",
+        limit: 10,
+        window_secs: 600,
+        key_by: KeyBy::UserOrIp,
+    };
+    /// Signed provider webhooks (Stripe, Razorpay, GitHub). Keyed by sender IP;
+    /// high enough for retry storms, low enough to cap unsigned floods.
+    pub const WEBHOOK: Policy = Policy {
+        name: "webhook",
+        limit: 600,
+        window_secs: 60,
+        key_by: KeyBy::Ip,
+    };
     /// Opening SSE streams (each holds a connection for up to 20 minutes).
     pub const SCAN_STREAM: Policy = Policy {
         name: "scan_stream",

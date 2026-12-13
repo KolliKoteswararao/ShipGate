@@ -237,7 +237,12 @@ pub async fn process(deps: &WorkerDeps, job: Job) {
         .as_deref()
         .and_then(|s| open_auth(&deps.cipher, scan_id, s));
 
-    let repo_token = repo_token_for(deps, tenant, &scan).await;
+    let access = repo_token_for(deps, tenant, &scan).await;
+    let unpaid = matches!(access, Some(RepoAccess::Unpaid));
+    let repo_token = match access {
+        Some(RepoAccess::Token(t)) => Some(t),
+        _ => None,
+    };
     let ctx = Arc::new(ScanCtx::new(ScanParams {
         scan_id,
         tenant,
@@ -249,6 +254,7 @@ pub async fn process(deps: &WorkerDeps, job: Job) {
         target_url: scan.target_url.clone(),
         auth,
         repo_token,
+        checkout: None,
     }));
     tracing::info!(%scan_id, only = ?only.map(|k| k.key()), "scan started");
     let result = orchestrator::run(ctx.clone(), only).await;
@@ -258,6 +264,12 @@ pub async fn process(deps: &WorkerDeps, job: Job) {
             tracing::info!(%scan_id, score = card.score, grade = card.grade, blocked = card.launch_blocked, "scan completed")
         }
         Err(ScanError::Fatal(code)) => {
+            // An anonymous clone of a linked repo failing means it is private.
+            let code = if unpaid && code == "repo_clone_failed" {
+                "plan_required_private"
+            } else {
+                code
+            };
             tracing::warn!(%scan_id, code, "scan failed");
             orchestrator::fail(&ctx, code).await;
         }
@@ -275,7 +287,7 @@ async fn repo_token_for(
     deps: &WorkerDeps,
     tenant: TenantCtx,
     scan: &q::ScanRow,
-) -> Option<crate::config::Secret> {
+) -> Option<RepoAccess> {
     let (org, project, repo) = (tenant.org_id?, scan.project_id?, scan.target_repo.clone()?);
     deps.github.app()?;
     let p = with_tenant_tx(&deps.db, tenant, move |c| {
@@ -287,13 +299,34 @@ async fn repo_token_for(
     if !p.repo_full_name?.eq_ignore_ascii_case(&repo) {
         return None;
     }
+    // Scanning through the GitHub App (private repositories) is a paid
+    // feature; without a plan the clone is anonymous (public repos only).
+    let entitled = with_tenant_tx(&deps.db, tenant, move |c| {
+        Box::pin(
+            async move { crate::db::queries::billing::covering_kind(c, org, Some(project)).await },
+        )
+    })
+    .await
+    .ok()
+    .flatten()
+    .is_some();
+    if !entitled {
+        tracing::info!(scan_id = %scan.id, "project has no plan; cloning anonymously");
+        return Some(RepoAccess::Unpaid);
+    }
     match deps.github.installation_token(inst, &repo).await {
-        Ok(t) => Some(t),
+        Ok(t) => Some(RepoAccess::Token(t)),
         Err(e) => {
             tracing::warn!(scan_id = %scan.id, code = e.code(), "no installation token; cloning anonymously");
             None
         }
     }
+}
+
+enum RepoAccess {
+    Token(crate::config::Secret),
+    /// Linked to the GitHub App but without a plan.
+    Unpaid,
 }
 
 /// Refreshes the shared offline vulnerability DB volume (network on, no

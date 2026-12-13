@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod auth;
 pub mod badge;
+pub mod billing;
 pub mod certificates;
 pub mod findings;
 pub mod health;

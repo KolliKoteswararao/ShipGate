@@ -75,6 +75,8 @@ pub struct RazorpayConfig {
     pub webhook_secret: Secret,
     pub plan_solo_inr: String,
     pub plan_agency_inr: String,
+    /// One-time Audit Pass price in paise (default ₹2,999).
+    pub pass_amount_paise: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -604,7 +606,24 @@ impl Config {
                 webhook_secret: Secret::new(v[2]),
                 plan_solo_inr: v[3].to_string(),
                 plan_agency_inr: v[4].to_string(),
+                pass_amount_paise: 299_900,
             });
+        let pass_paise: u64 = r.parse_num("RAZORPAY_PASS_AMOUNT_PAISE", 299_900);
+        if !(100..=10_000_000).contains(&pass_paise) {
+            r.err(
+                "RAZORPAY_PASS_AMOUNT_PAISE",
+                "must be between 100 and 10000000 paise",
+            );
+        }
+        let razorpay = razorpay.map(|mut c| {
+            c.pass_amount_paise = pass_paise;
+            c
+        });
+        if let Some(c) = &razorpay {
+            if prod && !c.key_id.starts_with("rzp_live_") {
+                r.err("RAZORPAY_KEY_ID", "production requires a live key");
+            }
+        }
 
         let sandbox = SandboxConfig {
             scanner_image: r

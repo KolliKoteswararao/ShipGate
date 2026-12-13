@@ -98,6 +98,7 @@ async fn run() -> anyhow::Result<()> {
     let addr = SocketAddr::new(cfg.api_host, cfg.api_port);
     let github = Arc::new(GitHub::new(cfg.github_app.clone())?);
     let signer = Arc::new(CertSigner::from_master_key(&cfg.encryption_master_key));
+    let billing = Arc::new(shipgate_api::billing::Billing::from_config(&cfg)?);
     let state = AppState {
         cfg: Arc::new(cfg),
         db: pool.clone(),
@@ -110,6 +111,7 @@ async fn run() -> anyhow::Result<()> {
         started_at: Instant::now(),
         github: github.clone(),
         signer,
+        billing,
     };
 
     if mode != Mode::Api {
@@ -146,6 +148,7 @@ async fn run() -> anyhow::Result<()> {
             }),
         };
         queue::spawn_workers(deps.clone()).await?;
+        shipgate_api::engine::cigate::spawn(deps.clone(), state.cfg.frontend_url.clone()).await?;
         fixjobs::spawn(deps, 1).await?;
     }
     if mode == Mode::Worker {

@@ -14,7 +14,7 @@ use axum::Json;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::db::queries::{audit, fixes as q};
+use crate::db::queries::{audit, billing, fixes as q, orgs};
 use crate::db::{tenant_tx, TenantCtx};
 use crate::engine::autofix;
 use crate::engine::fixjobs::{self, FixJob, FixKind};
@@ -72,6 +72,17 @@ pub async fn generate_fix(
             if !autofix::fixable(check) || !matches!(t.status.as_str(), "fail" | "warn") {
                 return Err(AppError::BadRequest("this finding has nothing to fix"));
             }
+            // ShipGate's own AI key is a paid feature; a workspace key is free.
+            let own_key = orgs::settings(c, org)
+                .await?
+                .is_some_and(|s| s.ai_key_configured);
+            if !own_key
+                && billing::covering_kind(c, org, t.project_id)
+                    .await?
+                    .is_none()
+            {
+                return Err(AppError::PaymentRequired("plan_required_ai"));
+            }
             if !q::queue_fix(c, id, uid).await? {
                 return Err(AppError::Conflict(
                     "a fix for this finding is already in progress",
@@ -121,6 +132,10 @@ pub async fn open_pr(
     let view = tenant_tx(&state.db, ctx, move |c| {
         Box::pin(async move {
             let v = q::view(c, id).await?.ok_or(AppError::NotFound)?;
+            let project = q::target(c, id).await?.and_then(|t| t.project_id);
+            if billing::covering_kind(c, org, project).await?.is_none() {
+                return Err(AppError::PaymentRequired("plan_required_pr"));
+            }
             if !v.github_linked {
                 return Err(AppError::BadRequest(
                     "link this project's repository to the ShipGate GitHub App first",

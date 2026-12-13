@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind FROM entitlements\n           WHERE org_id = $1 AND active AND valid_until > now()\n             AND (project_id IS NULL OR project_id = $2)\n           ORDER BY CASE kind WHEN 'agency_sub' THEN 0 WHEN 'solo_sub' THEN 1 ELSE 2 END\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4e7e7cfbce99275effdb800b04f7ca5a21cbc5b08eed2a3130ebf6a47e639695"
+}

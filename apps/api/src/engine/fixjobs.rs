@@ -192,7 +192,11 @@ fn clone_source<'a>(deps: &'a WorkerDeps, token: Option<&'a Secret>) -> CloneSou
     }
 }
 
-async fn ai_key(deps: &WorkerDeps, tenant: TenantCtx) -> Result<Secret, &'static str> {
+async fn ai_key(
+    deps: &WorkerDeps,
+    tenant: TenantCtx,
+    project: Option<Uuid>,
+) -> Result<Secret, &'static str> {
     let org = tenant.org_id.ok_or("internal_error")?;
     let sealed = with_tenant_tx(&deps.db, tenant, move |c| {
         Box::pin(async move { fq::org_ai_key(c, org).await })
@@ -207,6 +211,16 @@ async fn ai_key(deps: &WorkerDeps, tenant: TenantCtx) -> Result<Secret, &'static
         return String::from_utf8(plain)
             .map(Secret::new)
             .map_err(|_| "ai_key_unreadable");
+    }
+    // ShipGate's own key only for paying orgs (the API checks this too).
+    let entitled = with_tenant_tx(&deps.db, tenant, move |c| {
+        Box::pin(async move { crate::db::queries::billing::covering_kind(c, org, project).await })
+    })
+    .await
+    .map_err(|_| "internal_error")?
+    .is_some();
+    if !entitled {
+        return Err("plan_required_ai");
     }
     deps.fixes.server_ai_key.clone().ok_or("ai_not_configured")
 }
@@ -236,15 +250,19 @@ async fn generate(
     if !autofix::fixable(check) || !matches!(t.status.as_str(), "fail" | "warn") {
         return Err("not_fixable");
     }
-    let key = ai_key(deps, tenant).await?;
+    let key = ai_key(deps, tenant, t.project_id).await?;
     let token = repo_token(deps, &t).await?;
 
+    let at = t.commit_sha.clone().map(|sha| workspace::Checkout {
+        sha,
+        pr_number: None,
+    });
     workspace::clone_into(
         &deps.sandbox,
         volume,
         &repo,
         &clone_source(deps, token.as_ref()),
-        t.commit_sha.as_deref(),
+        at.as_ref(),
     )
     .await
     .map_err(|e| match e {
@@ -416,6 +434,17 @@ async fn open_pr(
         return Ok(());
     }
     let t = load(deps, tenant, id).await?;
+    let org = tenant.org_id.ok_or("internal_error")?;
+    let project = t.project_id;
+    let entitled = with_tenant_tx(&deps.db, tenant, move |c| {
+        Box::pin(async move { crate::db::queries::billing::covering_kind(c, org, project).await })
+    })
+    .await
+    .map_err(|_| "internal_error")?
+    .is_some();
+    if !entitled {
+        return Err("plan_required_pr");
+    }
     let check = CheckKey::parse(&t.check_key).ok_or("not_fixable")?;
     let repo = t.target_repo.clone().ok_or("no_repository")?;
     let raw_diff = t

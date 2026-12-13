@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT check_key, title, file_path, severity, redacted_proof->>'source' AS source\n           FROM scan_findings\n           WHERE scan_id = $1 AND status = 'fail'\n             AND (severity = 'critical' OR redacted_proof->>'source' = 'registry-verifier')\n           ORDER BY check_number, title",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "check_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "file_path",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "severity",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "source",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "ea174ab94ed20df7173fd4dac982297e5028bee6065c408df6991fd87a3b19a9"
+}

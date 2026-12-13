@@ -14,7 +14,7 @@ use serde_json::json;
 use uuid::Uuid;
 use validator::Validate;
 
-use crate::db::queries::{audit, orgs, users};
+use crate::db::queries::{audit, billing, orgs, users};
 use crate::db::{tenant_tx, TenantCtx};
 use crate::engine::fixjobs::byok_aad;
 use crate::error::{AppError, ValidatedJson};
@@ -65,6 +65,8 @@ pub async fn settings(
             let s = orgs::settings(c, org).await?.ok_or(AppError::NotFound)?;
             // The caller's own GitHub sign-in (user-scoped, not tenant data).
             let account_connected = users::github_token(c, uid).await?.is_some();
+            let mut s = s;
+            s.plan_tier = billing::effective_tier(c, org).await?;
             Ok((s, role, account_connected))
         })
     })

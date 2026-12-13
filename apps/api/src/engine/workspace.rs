@@ -126,10 +126,19 @@ pub async fn prepare(
     scan_id: Uuid,
     repo: &str,
     source: CloneSource<'_>,
+    at: Option<&Checkout>,
 ) -> Result<Workspace, WorkspaceError> {
     let volume = volume_name(scan_id);
-    clone_into(cfg, &volume, repo, &source, None).await?;
+    clone_into(cfg, &volume, repo, &source, at).await?;
     finish_prepare(cfg, volume).await
+}
+
+/// A specific commit to scan (CI Ship-Gate). `pr_number` also fetches
+/// `refs/pull/<n>/head`, which holds commits of PRs opened from forks.
+#[derive(Debug, Clone)]
+pub struct Checkout {
+    pub sha: String,
+    pub pr_number: Option<u32>,
 }
 
 /// Clones `repo` into `/work/repo` on `volume` (created here) and, when
@@ -140,13 +149,13 @@ pub async fn clone_into(
     volume: &str,
     repo: &str,
     source: &CloneSource<'_>,
-    checkout: Option<&str>,
+    checkout: Option<&Checkout>,
 ) -> Result<(), WorkspaceError> {
     if !valid_repo(repo) {
         return Err(WorkspaceError::CloneFailed);
     }
-    if let Some(sha) = checkout {
-        if !valid_sha(sha) {
+    if let Some(c) = checkout {
+        if !valid_sha(&c.sha) {
             return Err(WorkspaceError::CloneFailed);
         }
     }
@@ -170,14 +179,20 @@ pub async fn clone_into(
     script.push_str(&format!(
         "git {git_flags} clone --quiet --no-recurse-submodules --no-tags -- \"$1\" /work/repo\n"
     ));
-    if checkout.is_some() {
+    if let Some(c) = checkout {
+        if let Some(n) = c.pr_number {
+            // A number only (no user text reaches the shell script).
+            script.push_str(&format!(
+                "git {git_flags} -C /work/repo fetch --quiet --no-tags origin \"+refs/pull/{n}/head:refs/remotes/origin/pr/{n}\"\n"
+            ));
+        }
         script.push_str(&format!(
             "git {git_flags} -C /work/repo checkout --quiet --detach \"$2\"\n"
         ));
     }
     let mut cmd = vec!["sh".to_string(), "-c".into(), script, "clone".into(), url];
-    if let Some(sha) = checkout {
-        cmd.push(sha.to_string());
+    if let Some(c) = checkout {
+        cmd.push(c.sha.clone());
     }
     let mut spec = RunSpec::new("clone", &cfg.scanner_image, cmd, cfg)
         .net(Net::Bridge)

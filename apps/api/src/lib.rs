@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+pub mod billing;
 pub mod certificate;
 pub mod config;
 pub mod crypto;

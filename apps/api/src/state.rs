@@ -30,4 +30,6 @@ pub struct AppState {
     pub github: Arc<crate::github::GitHub>,
     /// Ed25519 signer for Pre-Flight certificates.
     pub signer: Arc<crate::certificate::CertSigner>,
+    /// Stripe and Razorpay clients (each `None` when not configured).
+    pub billing: Arc<crate::billing::Billing>,
 }

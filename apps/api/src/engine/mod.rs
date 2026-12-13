@@ -3,6 +3,7 @@
 
 pub mod autofix;
 pub mod checks;
+pub mod cigate;
 pub mod docker_sandbox;
 pub mod events;
 pub mod fixjobs;

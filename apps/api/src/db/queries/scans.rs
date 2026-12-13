@@ -269,3 +269,77 @@ pub async fn org_for_member(conn: &mut PgConnection, scan_id: Uuid) -> sqlx::Res
         .fetch_one(conn)
         .await
 }
+
+/// A CI Ship-Gate scan of one commit (`pr_number` set for the PR head).
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_pr_gate(
+    conn: &mut PgConnection,
+    id: Uuid,
+    org_id: Uuid,
+    project_id: Uuid,
+    target_repo: &str,
+    commit_sha: &str,
+    base_sha: Option<&str>,
+    pr_number: Option<i32>,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        r#"INSERT INTO scans (id, org_id, project_id, target_repo, commit_sha, base_sha, pr_number,
+                              scan_mode, requested_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'pr_gate', app.current_user_id())"#,
+        id,
+        org_id,
+        project_id,
+        target_repo,
+        commit_sha,
+        base_sha,
+        pr_number
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The newest completed scan of `project` at exactly `commit_sha`.
+pub async fn completed_at_commit(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+    commit_sha: &str,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar!(
+        r#"SELECT id FROM scans
+           WHERE project_id = $1 AND commit_sha = $2 AND status = 'completed'
+           ORDER BY completed_at DESC LIMIT 1"#,
+        project_id,
+        commit_sha
+    )
+    .fetch_optional(conn)
+    .await
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateFinding {
+    pub check_key: String,
+    pub title: String,
+    pub file_path: Option<String>,
+    pub severity: String,
+    /// `registry-verifier` marks the slopsquatting (hallucinated package) guard.
+    pub source: Option<String>,
+}
+
+/// Failing findings that can block a merge: criticals and suspect packages.
+pub async fn gate_findings(
+    conn: &mut PgConnection,
+    scan_id: Uuid,
+) -> sqlx::Result<Vec<GateFinding>> {
+    sqlx::query_as!(
+        GateFinding,
+        r#"SELECT check_key, title, file_path, severity, redacted_proof->>'source' AS source
+           FROM scan_findings
+           WHERE scan_id = $1 AND status = 'fail'
+             AND (severity = 'critical' OR redacted_proof->>'source' = 'registry-verifier')
+           ORDER BY check_number, title"#,
+        scan_id
+    )
+    .fetch_all(conn)
+    .await
+}
