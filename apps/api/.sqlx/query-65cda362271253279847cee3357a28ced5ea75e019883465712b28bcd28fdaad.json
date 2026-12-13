@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_findings\n           SET pr_state = 'opened', pr_error = NULL, fix_pr_url = $2, pr_branch = $3,\n               pr_updated_at = now()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "65cda362271253279847cee3357a28ced5ea75e019883465712b28bcd28fdaad"
+}

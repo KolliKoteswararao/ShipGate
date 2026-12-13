@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE organizations SET encrypted_byok_key = $2, byok_nonce = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c92448cfc312b7a697703bb8ef89a9688e9dd8f93170715d26e4db9adc6bea21"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_findings\n           SET ai_diff = $2, ai_prompt = $3, ai_explanation = $4, ai_verification = $5,\n               ai_diff_valid = $6, ai_model = $7, fix_error = $8,\n               fix_state = CASE WHEN $6 THEN 'ready' ELSE 'manual' END,\n               fix_generated_at = now(), fix_updated_at = now(),\n               pr_state = NULL, pr_error = NULL\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1da8f78ae42d7a5a664e4321a1753403bba76dc52e884c4d796ea5403f289b55"
+}

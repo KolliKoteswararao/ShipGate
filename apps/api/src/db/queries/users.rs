@@ -106,3 +106,20 @@ pub async fn upsert_oauth_account(
     .await?;
     Ok(())
 }
+
+/// The user's linked GitHub account: (account id, encrypted token, nonce).
+pub async fn github_token(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+) -> sqlx::Result<Option<(String, Vec<u8>, Vec<u8>)>> {
+    let row = sqlx::query!(
+        r#"SELECT provider_account_id, encrypted_access_token, nonce
+           FROM oauth_accounts
+           WHERE user_id = $1 AND provider = 'github'
+           ORDER BY created_at DESC LIMIT 1"#,
+        user_id
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.and_then(|r| Some((r.provider_account_id, r.encrypted_access_token?, r.nonce?))))
+}

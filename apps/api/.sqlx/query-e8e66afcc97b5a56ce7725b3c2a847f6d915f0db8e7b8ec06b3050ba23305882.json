@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE certificates SET key_id = 'forged' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8e66afcc97b5a56ce7725b3c2a847f6d915f0db8e7b8ec06b3050ba23305882"
+}

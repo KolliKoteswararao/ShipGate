@@ -2,7 +2,7 @@
 
 Pre-launch security audits, live auth/database verification and verified Auto-Fix PRs for AI-built web apps.
 
-**Status: Phase 3 verified** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3, verified: interactive frontend, dashboard, badge). Phases 4–6 follow the master spec. Re-check Phase 3 any time with `bash scripts/phase3-verify.sh` (see docs/PHASE3_VERIFICATION.md).
+**Status: Phase 4 built, awaiting verification** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3, verified: interactive frontend, dashboard, badge. Phase 4: AI auto-fix with `git apply --check` validation, GitHub App fix pull requests, signed PDF certificates). Phases 5–6 follow the master spec. Check Phase 4 with `bash scripts/phase4-verify.sh` (see docs/PHASE4_VERIFICATION.md).
 
 ## Layout
 
@@ -35,6 +35,7 @@ infra/docker-compose.yml  Postgres 16, Valkey 7, API, scan worker, web (localhos
 infra/postgres/           migration runner + first-boot init scripts
 scripts/hooks/pre-commit  gitleaks secret guard
 scripts/e2e-fixture-scan.sh  Phase 2 end-to-end gate
+scripts/phase4-verify.sh     Phase 4 gate (certificate, isolation, AI fix job)
 ```
 
 ## Quick start
@@ -51,4 +52,4 @@ docker compose -f infra/docker-compose.yml --env-file .env up -d --build
 curl -s http://localhost:8080/healthz      # {"status":"ok"}
 ```
 
-Verification gates: [Phase 1](docs/PHASE1_VERIFICATION.md), [Phase 2](docs/PHASE2_VERIFICATION.md).
+Verification gates: [Phase 1](docs/PHASE1_VERIFICATION.md), [Phase 2](docs/PHASE2_VERIFICATION.md), [Phase 3](docs/PHASE3_VERIFICATION.md), [Phase 4](docs/PHASE4_VERIFICATION.md).

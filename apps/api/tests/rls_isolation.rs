@@ -666,3 +666,138 @@ async fn dashboard_and_badge_queries_never_leak_other_tenants() {
 
     cleanup(&pool, &[&a, &b]).await;
 }
+
+#[tokio::test]
+async fn certificates_and_fix_routes_are_tenant_isolated_and_immutable() {
+    use shipgate_api::db::queries::{certificates, fixes};
+
+    let pool = pool(5).await;
+    let (a, b) = (new_tenant(&pool, "a").await, new_tenant(&pool, "b").await);
+    let pa = new_project(&pool, &a).await;
+    let (a_user, a_org) = (a.user, a.org);
+    let sig = "s".repeat(86);
+    let sha = "a".repeat(64);
+
+    let (scan_a, finding_a, cert_a) = {
+        let (sig, sha) = (sig.clone(), sha.clone());
+        with_tenant_tx(&pool, TenantCtx::org(a_user, a_org), |c| {
+            Box::pin(async move {
+                let scan: Uuid = sqlx::query_scalar!(
+                    "INSERT INTO scans (project_id, org_id, target_repo, scan_mode, requested_by) VALUES ($1, $2, 'acme/app', 'full', app.current_user_id()) RETURNING id",
+                    pa,
+                    a_org
+                )
+                .fetch_one(&mut *c)
+                .await?;
+                let finding: Uuid = sqlx::query_scalar!(
+                    r#"INSERT INTO scan_findings (scan_id, check_number, check_key, status, severity, title,
+                                                  plain_english_impact, remediation_steps)
+                       VALUES ($1, 5, 'access_control', 'fail', 'high', 'IDOR', 'impact', 'fix') RETURNING id"#,
+                    scan
+                )
+                .fetch_one(&mut *c)
+                .await?;
+                let cert = certificates::insert(
+                    &mut *c,
+                    Uuid::new_v4(),
+                    scan,
+                    a_org,
+                    &serde_json::json!({"v": 1}),
+                    &sha,
+                    &sig,
+                    "0011223344556677",
+                    a_user,
+                )
+                .await?;
+                Ok::<_, sqlx::Error>((scan, finding, cert.id))
+            })
+        })
+        .await
+        .unwrap()
+    };
+
+    // A member resolves its own finding; another tenant gets nothing.
+    let own = with_tenant_tx(&pool, TenantCtx::user(a_user), |c| {
+        Box::pin(async move { fixes::route_for_member(&mut *c, finding_a).await })
+    })
+    .await
+    .unwrap();
+    assert_eq!(own, Some((scan_a, a_org)));
+    let (b_user, b_org) = (b.user, b.org);
+    let other = with_tenant_tx(&pool, TenantCtx::user(b_user), |c| {
+        Box::pin(async move { fixes::route_for_member(&mut *c, finding_a).await })
+    })
+    .await
+    .unwrap();
+    assert_eq!(other, None);
+
+    // B can neither read A's certificate nor A's fix state.
+    let seen = with_tenant_tx(&pool, TenantCtx::org(b_user, b_org), |c| {
+        Box::pin(async move {
+            let certs = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM certificates WHERE id = $1"#,
+                cert_a
+            )
+            .fetch_one(&mut *c)
+            .await?;
+            let view = fixes::view(&mut *c, finding_a).await?;
+            let queued = fixes::queue_fix(&mut *c, finding_a, b_user).await?;
+            Ok::<_, sqlx::Error>((certs, view.is_none(), queued))
+        })
+    })
+    .await
+    .unwrap();
+    assert_eq!(seen, (0, true, false));
+
+    // B cannot issue a certificate for A's scan, even naming its own org.
+    let err = {
+        let (sig, sha) = (sig.clone(), "b".repeat(64));
+        with_tenant_tx(&pool, TenantCtx::org(b_user, b_org), |c| {
+            Box::pin(async move {
+                certificates::insert(
+                    &mut *c,
+                    Uuid::new_v4(),
+                    scan_a,
+                    b_org,
+                    &serde_json::json!({"v": 1}),
+                    &sha,
+                    &sig,
+                    "0011223344556677",
+                    b_user,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .unwrap_err()
+    };
+    assert!(is_rls_violation(&err), "expected rejection, got {err:?}");
+
+    // Issued certificates are immutable, even for their own org.
+    let err = with_tenant_tx(&pool, TenantCtx::org(a_user, a_org), |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE certificates SET key_id = 'forged' WHERE id = $1",
+                cert_a
+            )
+            .execute(&mut *c)
+            .await
+            .map(|_| ())
+        })
+    })
+    .await
+    .unwrap_err();
+    assert!(is_rls_violation(&err), "expected rejection, got {err:?}");
+
+    // The public verify helper serves exactly the signed fields, with no tenant.
+    let mut conn = pool.acquire().await.unwrap();
+    let public = certificates::public(&mut conn, cert_a)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(public.signature, sig);
+    drop(conn);
+
+    cleanup(&pool, &[&a, &b]).await;
+}

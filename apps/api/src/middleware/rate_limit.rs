@@ -123,6 +123,41 @@ pub mod policies {
         window_secs: 60,
         key_by: KeyBy::Ip,
     };
+    /// AI fix generation (each call spends model tokens and a sandbox run).
+    pub const AUTOFIX: Policy = Policy {
+        name: "autofix",
+        limit: 20,
+        window_secs: 3600,
+        key_by: KeyBy::UserOrIp,
+    };
+    /// Opening GitHub fix pull requests.
+    pub const FIX_PR: Policy = Policy {
+        name: "fix_pr",
+        limit: 30,
+        window_secs: 3600,
+        key_by: KeyBy::UserOrIp,
+    };
+    /// Issuing/downloading certificate PDFs (signing + optional logo fetch).
+    pub const CERTIFICATE: Policy = Policy {
+        name: "certificate",
+        limit: 30,
+        window_secs: 600,
+        key_by: KeyBy::UserOrIp,
+    };
+    /// Public certificate verification lookups.
+    pub const CERT_VERIFY: Policy = Policy {
+        name: "cert_verify",
+        limit: 60,
+        window_secs: 60,
+        key_by: KeyBy::Ip,
+    };
+    /// Changing org AI keys, branding and GitHub links (sensitive settings).
+    pub const SETTINGS: Policy = Policy {
+        name: "settings",
+        limit: 20,
+        window_secs: 600,
+        key_by: KeyBy::UserOrIp,
+    };
     /// Opening SSE streams (each holds a connection for up to 20 minutes).
     pub const SCAN_STREAM: Policy = Policy {
         name: "scan_stream",

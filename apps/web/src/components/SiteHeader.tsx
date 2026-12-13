@@ -45,6 +45,17 @@ export function SiteHeader() {
               Dashboard
             </Link>
           )}
+          {me && (
+            <Link
+              href="/settings"
+              className={cn(
+                "rounded-lg px-3 py-1.5 transition-colors hover:bg-hover",
+                pathname?.startsWith("/settings") ? "text-fg" : "text-muted",
+              )}
+            >
+              Settings
+            </Link>
+          )}
           <Link href="/#pricing" className="rounded-lg px-3 py-1.5 text-muted transition-colors hover:bg-hover hover:text-fg">
             Pricing
           </Link>

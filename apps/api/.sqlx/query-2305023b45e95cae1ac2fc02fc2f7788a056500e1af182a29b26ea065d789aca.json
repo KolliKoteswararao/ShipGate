@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_findings SET fix_state = 'failed', fix_error = $2, fix_updated_at = now()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2305023b45e95cae1ac2fc02fc2f7788a056500e1af182a29b26ea065d789aca"
+}

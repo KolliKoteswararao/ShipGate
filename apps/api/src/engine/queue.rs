@@ -93,6 +93,9 @@ pub struct WorkerDeps {
     /// Client for fixed first-party registries (slopsquatting guard).
     pub http: reqwest::Client,
     pub instance: String,
+    /// GitHub App client (installation tokens for private repos and fix PRs).
+    pub github: Arc<crate::github::GitHub>,
+    pub fixes: super::fixjobs::SharedFixSettings,
 }
 
 /// Starts `scan_concurrency` workers plus the periodic vuln-DB refresher.
@@ -234,6 +237,7 @@ pub async fn process(deps: &WorkerDeps, job: Job) {
         .as_deref()
         .and_then(|s| open_auth(&deps.cipher, scan_id, s));
 
+    let repo_token = repo_token_for(deps, tenant, &scan).await;
     let ctx = Arc::new(ScanCtx::new(ScanParams {
         scan_id,
         tenant,
@@ -244,6 +248,7 @@ pub async fn process(deps: &WorkerDeps, job: Job) {
         repo: scan.target_repo.clone(),
         target_url: scan.target_url.clone(),
         auth,
+        repo_token,
     }));
     tracing::info!(%scan_id, only = ?only.map(|k| k.key()), "scan started");
     let result = orchestrator::run(ctx.clone(), only).await;
@@ -259,6 +264,34 @@ pub async fn process(deps: &WorkerDeps, job: Job) {
         Err(ScanError::Db(e)) => {
             tracing::error!(%scan_id, error = %e, "scan failed on database error");
             orchestrator::fail(&ctx, "internal_error").await;
+        }
+    }
+}
+
+/// An installation token when the scan's repository is its project's repo and
+/// that project is linked to the GitHub App (needed for private repos).
+/// Failure falls back to an anonymous clone, which works for public repos.
+async fn repo_token_for(
+    deps: &WorkerDeps,
+    tenant: TenantCtx,
+    scan: &q::ScanRow,
+) -> Option<crate::config::Secret> {
+    let (org, project, repo) = (tenant.org_id?, scan.project_id?, scan.target_repo.clone()?);
+    deps.github.app()?;
+    let p = with_tenant_tx(&deps.db, tenant, move |c| {
+        Box::pin(async move { crate::db::queries::projects::get(c, org, project).await })
+    })
+    .await
+    .ok()??;
+    let inst = p.github_installation_id?;
+    if !p.repo_full_name?.eq_ignore_ascii_case(&repo) {
+        return None;
+    }
+    match deps.github.installation_token(inst, &repo).await {
+        Ok(t) => Some(t),
+        Err(e) => {
+            tracing::warn!(scan_id = %scan.id, code = e.code(), "no installation token; cloning anonymously");
+            None
         }
     }
 }

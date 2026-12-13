@@ -53,6 +53,8 @@ pub struct GithubOAuthConfig {
 #[derive(Debug, Clone)]
 pub struct GithubAppConfig {
     pub app_id: String,
+    /// The app's public URL name (github.com/apps/<slug>), for install links.
+    pub slug: String,
     pub private_key_pem: Secret,
     pub webhook_secret: Secret,
 }
@@ -506,11 +508,29 @@ impl Config {
             "GITHUB_APP_ID",
             "GITHUB_APP_PRIVATE_KEY_BASE64",
             "GITHUB_WEBHOOK_SECRET",
+            "GITHUB_APP_SLUG",
         ]) {
+            Some(v) if !v[0].chars().all(|c| c.is_ascii_digit()) => {
+                r.err("GITHUB_APP_ID", "must be the numeric App ID");
+                None
+            }
+            Some(v)
+                if !v[3]
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                    || v[3].len() > 100 =>
+            {
+                r.err(
+                    "GITHUB_APP_SLUG",
+                    "must be the app's URL name (lowercase letters, digits, dashes)",
+                );
+                None
+            }
             Some(v) => match base64::engine::general_purpose::STANDARD.decode(v[1]) {
-                Ok(pem) if String::from_utf8_lossy(&pem).contains("PRIVATE KEY-----") => {
+                Ok(pem) if jsonwebtoken::EncodingKey::from_rsa_pem(&pem).is_ok() => {
                     Some(GithubAppConfig {
                         app_id: v[0].to_string(),
+                        slug: v[3].to_string(),
                         private_key_pem: Secret::new(String::from_utf8_lossy(&pem).into_owned()),
                         webhook_secret: Secret::new(v[2]),
                     })
@@ -518,7 +538,7 @@ impl Config {
                 _ => {
                     r.err(
                         "GITHUB_APP_PRIVATE_KEY_BASE64",
-                        "must be a base64-encoded PEM private key",
+                        "must be the base64-encoded .pem private key downloaded from the GitHub App",
                     );
                     None
                 }
@@ -532,6 +552,15 @@ impl Config {
         }
 
         let anthropic_api_key = r.get("ANTHROPIC_API_KEY").map(Secret::new);
+        if anthropic_api_key
+            .as_ref()
+            .is_some_and(|k| !k.expose().starts_with("sk-ant-"))
+        {
+            r.err(
+                "ANTHROPIC_API_KEY",
+                "must be an Anthropic API key (sk-ant-...)",
+            );
+        }
         let autofix_model = r
             .get("AUTOFIX_MODEL")
             .unwrap_or("claude-sonnet-5-5")

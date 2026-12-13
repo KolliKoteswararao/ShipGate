@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_findings\n           SET fix_state = 'queued', fix_error = NULL, fix_requested_by = $2,\n               fix_updated_at = now()\n           WHERE id = $1 AND status IN ('fail','warn')\n             AND (fix_state IS NULL OR fix_state IN ('ready','manual','failed')\n                  OR fix_updated_at < now() - interval '15 minutes')\n             AND (pr_state IS NULL OR pr_state IN ('failed','opened')\n                  OR pr_updated_at < now() - interval '15 minutes')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d35ac1795dbcc4a0db80b224ca6ed174889829aba3d7da0e0a7690da72b14e22"
+}

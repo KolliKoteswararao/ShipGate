@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, org_id, name, slug, repo_full_name, staging_url, badge_public,\n                  ci_gate_enabled, created_at\n           FROM projects WHERE id = $1 AND org_id = $2",
+  "query": "SELECT id, org_id, name, slug, repo_full_name, staging_url, badge_public,\n                  ci_gate_enabled, github_installation_id, github_linked_at, created_at\n           FROM projects WHERE id = $1 AND org_id = $2",
   "describe": {
     "columns": [
       {
@@ -45,6 +45,16 @@
       },
       {
         "ordinal": 8,
+        "name": "github_installation_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 9,
+        "name": "github_linked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -64,8 +74,10 @@
       true,
       false,
       false,
+      true,
+      true,
       false
     ]
   },
-  "hash": "55b0d497f9643433c8b089933f117e169938fd862ca7d622b8c8e0a67bfa2506"
+  "hash": "bbacc59dec4e33da937e19e3aa181b53778363af1c6f3b2917d306e4124851c1"
 }

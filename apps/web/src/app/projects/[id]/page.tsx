@@ -6,11 +6,12 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { BadgeEmbedCard } from "@/components/BadgeEmbedCard";
+import { GithubAppCard } from "@/components/GithubAppCard";
 import { SecurityStreakCard } from "@/components/SecurityStreakCard";
 import { Button, buttonClass, cn, GradeBadge, Spinner, timeAgo, GithubIcon } from "@/components/ui";
 import { api, ApiError, describeError } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import type { HistoryPoint, Project, Streak } from "@/lib/types";
+import type { GithubStatus, HistoryPoint, Project, Streak } from "@/lib/types";
 import { useProjectScan } from "@/lib/useProjectScan";
 
 const ScoreTimeline = dynamic(() => import("@/components/ScoreTimeline"), {
@@ -22,6 +23,7 @@ interface ProjectDetail {
   project: Project;
   history: HistoryPoint[];
   streak: Streak;
+  github: GithubStatus;
 }
 
 function ProjectView() {
@@ -85,7 +87,7 @@ function ProjectView() {
     );
   }
 
-  const { project, history, streak } = data;
+  const { project, history, streak, github } = data;
   const latest = history[0];
 
   return (
@@ -121,6 +123,10 @@ function ProjectView() {
         <h2 className="font-semibold">Commit regression timeline</h2>
         <p className="mb-4 text-sm text-muted">Every completed scan of this project. Click a point to open it.</p>
         <ScoreTimeline history={history} />
+      </section>
+
+      <section className="mt-6">
+        <GithubAppCard project={project} github={github} onChange={(p, g) => setData((d) => (d ? { ...d, project: p, github: g } : d))} />
       </section>
 
       <section className="mt-6 grid gap-6 lg:grid-cols-2">

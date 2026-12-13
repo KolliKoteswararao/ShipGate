@@ -2,9 +2,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
+use shipgate_api::certificate::CertSigner;
 use shipgate_api::config::Config;
 use shipgate_api::crypto::EnvelopeCipher;
+use shipgate_api::engine::autofix::Claude;
+use shipgate_api::engine::fixjobs::{self, FixSettings};
 use shipgate_api::engine::queue::{self, WorkerDeps};
+use shipgate_api::github::GitHub;
 use shipgate_api::middleware::rate_limit::RateLimiter;
 use shipgate_api::state::AppState;
 use shipgate_api::tokens::Keys;
@@ -92,6 +96,8 @@ async fn run() -> anyhow::Result<()> {
         .build()?;
 
     let addr = SocketAddr::new(cfg.api_host, cfg.api_port);
+    let github = Arc::new(GitHub::new(cfg.github_app.clone())?);
+    let signer = Arc::new(CertSigner::from_master_key(&cfg.encryption_master_key));
     let state = AppState {
         cfg: Arc::new(cfg),
         db: pool.clone(),
@@ -102,6 +108,8 @@ async fn run() -> anyhow::Result<()> {
         http,
         hash_permits: Arc::new(Semaphore::new(4)),
         started_at: Instant::now(),
+        github: github.clone(),
+        signer,
     };
 
     if mode != Mode::Api {
@@ -121,7 +129,7 @@ async fn run() -> anyhow::Result<()> {
                 "docker is NOT reachable from the worker; every repo and live-probe scan will be skipped until this is fixed"
             ),
         }
-        queue::spawn_workers(WorkerDeps {
+        let deps = WorkerDeps {
             db: state.db.clone(),
             redis: state.redis.clone(),
             redis_client,
@@ -129,8 +137,16 @@ async fn run() -> anyhow::Result<()> {
             sandbox: Arc::new(state.cfg.sandbox.clone()),
             http: registry_http,
             instance: instance_id(),
-        })
-        .await?;
+            github,
+            fixes: Arc::new(FixSettings {
+                server_ai_key: state.cfg.anthropic_api_key.clone(),
+                model: state.cfg.autofix_model.clone(),
+                frontend_url: state.cfg.frontend_url.clone(),
+                claude: Claude::new()?,
+            }),
+        };
+        queue::spawn_workers(deps.clone()).await?;
+        fixjobs::spawn(deps, 1).await?;
     }
     if mode == Mode::Worker {
         tracing::info!("worker mode: no HTTP listener");

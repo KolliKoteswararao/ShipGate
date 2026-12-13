@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, plan_tier, (encrypted_byok_key IS NOT NULL) AS \"ai_key_configured!\",\n                  agency_brand_name, agency_logo_url\n           FROM organizations WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "plan_tier",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "ai_key_configured!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "agency_brand_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "agency_logo_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "413298f48ad820ce301948131c7b7be4eea04ce421fb58e0f96c2115aed81d39"
+}

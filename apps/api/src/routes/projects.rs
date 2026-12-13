@@ -4,6 +4,8 @@
 //! * `POST /api/v1/orgs/{org_id}/projects`        create a project (owner/admin)
 //! * `GET  /api/v1/orgs/{org_id}/projects/{id}`   project, score timeline, streak
 //! * `GET  /api/v1/orgs/{org_id}/scans`           the org's recent scans
+//! * `POST   /api/v1/orgs/{org_id}/projects/{id}/github`  link the repo to the GitHub App
+//! * `DELETE /api/v1/orgs/{org_id}/projects/{id}/github`  unlink it (owner/admin)
 //!
 //! Every handler asserts membership itself and RLS enforces it again; a
 //! non-member gets 404, never 403, so org and project ids cannot be probed.
@@ -18,7 +20,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use validator::Validate;
 
-use crate::db::queries::{audit, orgs, projects as q};
+use crate::db::queries::{audit, orgs, projects as q, users};
 use crate::db::{tenant_tx, TenantCtx};
 use crate::engine::workspace::valid_repo;
 use crate::error::{AppError, ValidatedJson};
@@ -172,11 +174,141 @@ pub async fn get(
             })
         })
         .await?;
+    let github = github_json(&state, &project);
     Ok(Json(json!({
         "project": project,
         "history": history,
         "streak": streak_json(&streak),
+        "github": github,
     })))
+}
+
+fn github_json(state: &AppState, p: &q::ProjectRow) -> serde_json::Value {
+    json!({
+        "configured": state.github.app().is_some(),
+        "install_url": state.github.install_url(),
+        "linked": p.github_installation_id.is_some(),
+        "linked_at": p.github_linked_at.map(crate::certificate::rfc3339),
+    })
+}
+
+/// The caller's own GitHub sign-in token, decrypted.
+async fn user_github_token(
+    state: &AppState,
+    user: Uuid,
+) -> Result<crate::config::Secret, AppError> {
+    let mut conn = state.db.acquire().await?;
+    let (account, ct, nonce) = users::github_token(&mut conn, user)
+        .await?
+        .ok_or(AppError::Conflict("github_sign_in_required"))?;
+    let plain = state
+        .cipher
+        .decrypt(&ct, &nonce, format!("oauth:github:{account}").as_bytes())
+        .map_err(|_| AppError::Conflict("github_sign_in_required"))?;
+    String::from_utf8(plain)
+        .map(crate::config::Secret::new)
+        .map_err(|_| AppError::Conflict("github_sign_in_required"))
+}
+
+pub async fn link_github(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Result<impl IntoResponse, AppError> {
+    use crate::github::GhError;
+    if state.github.app().is_none() {
+        return Err(AppError::BadRequest(
+            "GitHub App is not configured on this ShipGate server",
+        ));
+    }
+    let uid = user.user_id;
+    let project = tenant_tx(&state.db, TenantCtx::org(uid, org), move |c| {
+        Box::pin(async move {
+            let role = assert_member(c, org).await?;
+            if role == "member" {
+                return Err(AppError::NotFound);
+            }
+            q::get(c, org, id).await?.ok_or(AppError::NotFound)
+        })
+    })
+    .await?;
+    let repo = project.repo_full_name.clone().ok_or(AppError::BadRequest(
+        "add a GitHub repository to this project first",
+    ))?;
+    let token = user_github_token(&state, uid).await?;
+    // The caller must be able to push to the repository themselves: linking
+    // lets ShipGate open PRs there, so it must not exceed the user's rights.
+    match state.github.user_can_push(token.expose(), &repo).await {
+        Ok(true) => {}
+        Ok(false) | Err(GhError::NoAccess) => {
+            return Err(AppError::BadRequest(
+                "your GitHub account needs write access to this repository",
+            ))
+        }
+        Err(GhError::Reauth) => return Err(AppError::Conflict("github_sign_in_required")),
+        Err(GhError::Moved) => {
+            return Err(AppError::BadRequest(
+                "this repository was renamed on GitHub; update the project's repository",
+            ))
+        }
+        Err(e) => return Err(AppError::Internal(anyhow::anyhow!("github: {e}"))),
+    }
+    let installation = match state.github.repo_installation(&repo).await {
+        Ok(Some(i)) => i,
+        Ok(None) => return Err(AppError::Conflict("github_app_not_installed")),
+        Err(e) => return Err(AppError::Internal(anyhow::anyhow!("github: {e}"))),
+    };
+    let project = tenant_tx(&state.db, TenantCtx::org(uid, org), move |c| {
+        Box::pin(async move {
+            if !q::link_github(c, org, id, installation, uid).await? {
+                return Err(AppError::NotFound);
+            }
+            audit::record(
+                c,
+                Some(org),
+                Some(uid),
+                "project.github_linked",
+                Some("project"),
+                Some(id),
+                json!({ "installation_id": installation }),
+            )
+            .await?;
+            q::get(c, org, id).await?.ok_or(AppError::NotFound)
+        })
+    })
+    .await?;
+    let github = github_json(&state, &project);
+    Ok(Json(json!({ "project": project, "github": github })))
+}
+
+pub async fn unlink_github(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Result<impl IntoResponse, AppError> {
+    let uid = user.user_id;
+    let project = tenant_tx(&state.db, TenantCtx::org(uid, org), move |c| {
+        Box::pin(async move {
+            let role = assert_member(c, org).await?;
+            if role == "member" || !q::unlink_github(c, org, id).await? {
+                return Err(AppError::NotFound);
+            }
+            audit::record(
+                c,
+                Some(org),
+                Some(uid),
+                "project.github_unlinked",
+                Some("project"),
+                Some(id),
+                json!({}),
+            )
+            .await?;
+            q::get(c, org, id).await?.ok_or(AppError::NotFound)
+        })
+    })
+    .await?;
+    let github = github_json(&state, &project);
+    Ok(Json(json!({ "project": project, "github": github })))
 }
 
 pub async fn recent_scans(

@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, f.scan_id, f.check_key, f.status, f.ai_diff, f.ai_prompt,\n                  f.ai_explanation, f.ai_verification, f.ai_diff_valid, f.ai_model,\n                  f.fix_state, f.fix_error, f.fix_generated_at,\n                  f.pr_state, f.pr_error, f.pr_branch, f.fix_pr_url,\n                  (p.github_installation_id IS NOT NULL\n                   AND lower(p.repo_full_name) = lower(s.target_repo)) AS \"github_linked!\"\n           FROM scan_findings f\n           JOIN scans s ON s.id = f.scan_id\n           LEFT JOIN projects p ON p.id = s.project_id\n           WHERE f.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "scan_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "check_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "ai_diff",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "ai_prompt",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "ai_explanation",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "ai_verification",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "ai_diff_valid",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "ai_model",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "fix_state",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "fix_error",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "fix_generated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "pr_state",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "pr_error",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 15,
+        "name": "pr_branch",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "fix_pr_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "github_linked!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "26027d74461c6d91293568c5a1b627c65ad96a1af7edb05aba256ece803acbf8"
+}

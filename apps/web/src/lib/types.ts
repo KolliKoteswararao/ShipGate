@@ -156,3 +156,92 @@ export interface ScanSummary {
   created_at: string;
   completed_at: string | null;
 }
+
+// ---- Phase 4: auto-fix, GitHub App, settings, certificates -----------------
+
+export type FixState = "queued" | "running" | "ready" | "manual" | "failed";
+export type PrState = "queued" | "running" | "opened" | "failed";
+
+/** GET /api/v1/findings/:id */
+export interface FixView {
+  id: string;
+  scan_id: string;
+  check_key: string;
+  status: CheckStatus;
+  ai_diff: string | null;
+  ai_prompt: string | null;
+  ai_explanation: string | null;
+  ai_verification: string | null;
+  ai_diff_valid: boolean;
+  ai_model: string | null;
+  fix_state: FixState | null;
+  fix_error: string | null;
+  fix_generated_at: string | null;
+  pr_state: PrState | null;
+  pr_error: string | null;
+  pr_branch: string | null;
+  fix_pr_url: string | null;
+  github_linked: boolean;
+}
+
+export interface GithubStatus {
+  configured: boolean;
+  install_url: string | null;
+  linked: boolean;
+  linked_at: string | null;
+}
+
+export interface OrgSettings {
+  ai: { model: string; org_key: boolean; server_key: boolean };
+  branding_active: boolean;
+  github: { configured: boolean; install_url: string | null };
+  role: Org["role"];
+  settings: {
+    id: string;
+    name: string;
+    plan_tier: Org["plan_tier"];
+    agency_brand_name: string | null;
+    agency_logo_url: string | null;
+    ai_key_configured: boolean;
+  };
+}
+
+export interface CertificateCheck {
+  n: number;
+  key: string;
+  status: CheckStatus;
+}
+
+export interface CertificatePayload {
+  v: number;
+  kind: string;
+  scan_id: string;
+  issuer: string;
+  project: string | null;
+  target_repo: string | null;
+  target_url: string | null;
+  commit_sha: string | null;
+  score: number;
+  grade: Grade;
+  launch_blocked: boolean;
+  verdict: string;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  checks: CertificateCheck[];
+  completed_at: string;
+}
+
+/** GET /api/v1/certificates/:id (public) */
+export interface CertificateVerify {
+  certificate_id: string;
+  algorithm: string;
+  key_id: string;
+  public_key: string;
+  issued_at: string;
+  payload: CertificatePayload;
+  payload_sha256: string;
+  signature: string;
+  valid: boolean;
+}

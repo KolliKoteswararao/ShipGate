@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scan_findings (scan_id, check_number, check_key, status, severity, title,\n                                                  plain_english_impact, remediation_steps)\n                       VALUES ($1, 5, 'access_control', 'fail', 'high', 'IDOR', 'impact', 'fix') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5f29a12285ad67ac15e8781ab1664efc479b87af38501b7c625e878623e2fbea"
+}

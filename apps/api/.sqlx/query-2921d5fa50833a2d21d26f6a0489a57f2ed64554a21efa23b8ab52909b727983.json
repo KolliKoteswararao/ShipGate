@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT payload AS \"payload!\", payload_sha256 AS \"payload_sha256!\",\n                  signature AS \"signature!\", key_id AS \"key_id!\", issued_at AS \"issued_at!\"\n           FROM app.certificate_public($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payload!",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 1,
+        "name": "payload_sha256!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "signature!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "key_id!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "issued_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2921d5fa50833a2d21d26f6a0489a57f2ed64554a21efa23b8ab52909b727983"
+}

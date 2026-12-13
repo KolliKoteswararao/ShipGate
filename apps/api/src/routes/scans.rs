@@ -194,7 +194,10 @@ pub async fn create(
 }
 
 /// The session user, if the request carries a valid, live access token.
-async fn optional_user(state: &AppState, headers: &HeaderMap) -> Result<Option<Uuid>, AppError> {
+pub(crate) async fn optional_user(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<Uuid>, AppError> {
     let jar = CookieJar::from_headers(headers);
     let Some(claims) = jar
         .get(ACCESS_COOKIE)
@@ -211,7 +214,7 @@ async fn optional_user(state: &AppState, headers: &HeaderMap) -> Result<Option<U
 }
 
 /// Resolves the tenant context allowed to read `scan_id`, or 404.
-async fn access(
+pub(crate) async fn access(
     state: &AppState,
     scan_id: Uuid,
     headers: &HeaderMap,

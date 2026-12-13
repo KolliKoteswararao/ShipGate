@@ -394,6 +394,20 @@ pub async fn me(
 struct OAuthState {
     state: String,
     verifier: String,
+    /// Set when a signed-in user connects GitHub to their existing account
+    /// (instead of signing in with it).
+    #[serde(default)]
+    link_user: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StartQuery {
+    mode: Option<String>,
+}
+
+enum OAuthOutcome {
+    Login(String, String),
+    Linked,
 }
 
 fn oauth_cookie(value: String, max_age: i64) -> Cookie<'static> {
@@ -416,11 +430,23 @@ fn github_redirect_uri(state: &AppState) -> String {
 pub async fn github_start(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
+    Query(q): Query<StartQuery>,
 ) -> Result<Response, AppError> {
     let gh = state.cfg.github_oauth.as_ref().ok_or(AppError::NotFound)?;
+    let link_user = match q.mode.as_deref() {
+        None | Some("login") => None,
+        Some("link") => Some(
+            crate::routes::scans::optional_user(&state, &headers)
+                .await?
+                .ok_or(AppError::Unauthorized)?,
+        ),
+        Some(_) => return Err(AppError::BadRequest("unknown mode")),
+    };
     let st = OAuthState {
         state: random_token(),
         verifier: pkce_verifier(),
+        link_user,
     };
     let mut url = url::Url::parse("https://github.com/login/oauth/authorize")
         .map_err(|e| AppError::Internal(e.into()))?;
@@ -474,7 +500,7 @@ pub async fn github_callback(
 ) -> Response {
     let jar_cleared = jar.clone().add(oauth_cookie(String::new(), 0));
     match github_callback_inner(&state, &jar, &headers, ip, q).await {
-        Ok((access, refresh)) => {
+        Ok(OAuthOutcome::Login(access, refresh)) => {
             let mut dest = state.cfg.frontend_url.clone();
             dest.set_path("/dashboard");
             (
@@ -482,6 +508,18 @@ pub async fn github_callback(
                 Redirect::to(dest.as_str()),
             )
                 .into_response()
+        }
+        Ok(OAuthOutcome::Linked) => {
+            let mut dest = state.cfg.frontend_url.clone();
+            dest.set_path("/settings");
+            dest.set_query(Some("github=connected"));
+            (jar_cleared, Redirect::to(dest.as_str())).into_response()
+        }
+        Err(AppError::Conflict("github_linked_elsewhere")) => {
+            let mut dest = state.cfg.frontend_url.clone();
+            dest.set_path("/settings");
+            dest.set_query(Some("github=linked_elsewhere"));
+            (jar_cleared, Redirect::to(dest.as_str())).into_response()
         }
         Err(e) => {
             if let AppError::Internal(err) = &e {
@@ -503,7 +541,7 @@ async fn github_callback_inner(
     headers: &HeaderMap,
     ip: ClientIp,
     q: CallbackQuery,
-) -> Result<(String, String), AppError> {
+) -> Result<OAuthOutcome, AppError> {
     let gh = state.cfg.github_oauth.as_ref().ok_or(AppError::NotFound)?;
     let (code, returned_state) = match (q.code, q.state) {
         (Some(c), Some(s)) if c.len() <= 256 && s.len() <= 256 => (c, s),
@@ -578,6 +616,38 @@ async fn github_callback_inner(
         .map_err(|e| AppError::Internal(e.into()))?;
     let meta = client_meta(state, headers, ip.0);
 
+    if let Some(link_user) = saved.link_user {
+        // Connect GitHub to the signed-in account; never switch accounts.
+        let mut tx = state.db.begin().await?;
+        if let Some(owner) = users::find_oauth_user(&mut tx, "github", &account_id).await? {
+            if owner != link_user {
+                return Err(AppError::Conflict("github_linked_elsewhere"));
+            }
+        }
+        set_tenant_context(&mut tx, TenantCtx::user(link_user)).await?;
+        users::upsert_oauth_account(
+            &mut tx,
+            link_user,
+            "github",
+            &account_id,
+            &sealed.ciphertext,
+            &sealed.nonce,
+        )
+        .await?;
+        audit::record(
+            &mut tx,
+            None,
+            Some(link_user),
+            "auth.github_connected",
+            Some("user"),
+            Some(link_user),
+            json!({}),
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(OAuthOutcome::Linked);
+    }
+
     let mut tx = state.db.begin().await?;
     let user_id = match users::find_oauth_user(&mut tx, "github", &account_id).await? {
         Some(uid) => uid,
@@ -630,7 +700,7 @@ async fn github_callback_inner(
     )
     .await?;
     tx.commit().await?;
-    Ok((access, refresh))
+    Ok(OAuthOutcome::Login(access, refresh))
 }
 
 /// Client IP extractor (honours `TRUST_PROXY_HEADERS`).

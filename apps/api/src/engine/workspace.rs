@@ -101,55 +101,103 @@ impl WorkspaceError {
     }
 }
 
+/// Where a repository is cloned from. A token, when present, is an
+/// installation token scoped to this one repository; it reaches git only via
+/// stdin and an environment variable inside the sandbox (never argv, so it is
+/// not visible in the host's process list) and is not written to .git/config.
+pub struct CloneSource<'a> {
+    pub base_url: &'a str,
+    pub token: Option<&'a crate::config::Secret>,
+}
+
+impl<'a> CloneSource<'a> {
+    pub fn public(cfg: &'a SandboxConfig) -> Self {
+        Self {
+            base_url: &cfg.git_base_url,
+            token: None,
+        }
+    }
+}
+
 /// Creates the volume, clones the repository into `/work/repo` and runs the
 /// static inventory.
 pub async fn prepare(
     cfg: &SandboxConfig,
     scan_id: Uuid,
     repo: &str,
+    source: CloneSource<'_>,
 ) -> Result<Workspace, WorkspaceError> {
+    let volume = volume_name(scan_id);
+    clone_into(cfg, &volume, repo, &source, None).await?;
+    finish_prepare(cfg, volume).await
+}
+
+/// Clones `repo` into `/work/repo` on `volume` (created here) and, when
+/// `checkout` is given, detaches HEAD at that commit. Nothing is executed
+/// from the repository: hooks, submodules and LFS filters are all off.
+pub async fn clone_into(
+    cfg: &SandboxConfig,
+    volume: &str,
+    repo: &str,
+    source: &CloneSource<'_>,
+    checkout: Option<&str>,
+) -> Result<(), WorkspaceError> {
     if !valid_repo(repo) {
         return Err(WorkspaceError::CloneFailed);
     }
-    let volume = volume_name(scan_id);
-    docker_sandbox::create_volume(cfg, &volume).await?;
-
-    let url = format!("{}/{}.git", cfg.git_base_url, repo);
+    if let Some(sha) = checkout {
+        if !valid_sha(sha) {
+            return Err(WorkspaceError::CloneFailed);
+        }
+    }
+    docker_sandbox::create_volume(cfg, volume).await?;
+    let url = format!("{}/{}.git", source.base_url.trim_end_matches('/'), repo);
     // Full history on every branch is required for check 18. Hooks are off via
     // GIT_CONFIG_* in the image; these flags repeat it defensively.
-    let clone = RunSpec::new(
-        "clone",
-        &cfg.scanner_image,
-        vec![
-            "git".into(),
-            "-c".into(),
-            "core.hooksPath=/dev/null".into(),
-            "-c".into(),
-            "core.symlinks=false".into(),
-            "-c".into(),
-            "filter.lfs.smudge=".into(),
-            "-c".into(),
-            "filter.lfs.process=".into(),
-            "-c".into(),
-            "filter.lfs.required=false".into(),
-            "clone".into(),
-            "--quiet".into(),
-            "--no-recurse-submodules".into(),
-            "--no-tags".into(),
-            "--".into(),
-            url,
-            "/work/repo".into(),
-        ],
-        cfg,
-    )
-    .net(Net::Bridge)
-    .mount(&volume, "/work", false);
-    let out = docker_sandbox::run(cfg, clone).await?;
+    let git_flags = "-c core.hooksPath=/dev/null -c core.symlinks=false \
+        -c filter.lfs.smudge= -c filter.lfs.process= -c filter.lfs.required=false";
+    let mut script = String::from("set -eu\n");
+    if source.token.is_some() {
+        // Extra config entry #4 (the image defines 0-3): an auth header built
+        // from the token read on stdin. Env only; never on a command line.
+        script.push_str(
+            "IFS= read -r T\n\
+             export GIT_CONFIG_COUNT=5 GIT_CONFIG_KEY_4=http.extraHeader\n\
+             GIT_CONFIG_VALUE_4=\"Authorization: Basic $(printf 'x-access-token:%s' \"$T\" | base64 -w0)\"\n\
+             export GIT_CONFIG_VALUE_4\nunset T\n",
+        );
+    }
+    script.push_str(&format!(
+        "git {git_flags} clone --quiet --no-recurse-submodules --no-tags -- \"$1\" /work/repo\n"
+    ));
+    if checkout.is_some() {
+        script.push_str(&format!(
+            "git {git_flags} -C /work/repo checkout --quiet --detach \"$2\"\n"
+        ));
+    }
+    let mut cmd = vec!["sh".to_string(), "-c".into(), script, "clone".into(), url];
+    if let Some(sha) = checkout {
+        cmd.push(sha.to_string());
+    }
+    let mut spec = RunSpec::new("clone", &cfg.scanner_image, cmd, cfg)
+        .net(Net::Bridge)
+        .mount(volume, "/work", false);
+    if let Some(t) = source.token {
+        spec = spec.stdin(format!("{}\n", t.expose()).into_bytes());
+    }
+    let out = docker_sandbox::run(cfg, spec).await?;
     if !out.success() {
-        tracing::warn!(scan_id = %scan_id, timed_out = out.timed_out, "clone failed");
+        tracing::warn!(volume, timed_out = out.timed_out, "clone failed");
         return Err(WorkspaceError::CloneFailed);
     }
+    Ok(())
+}
 
+pub fn valid_sha(s: &str) -> bool {
+    (7..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+async fn finish_prepare(cfg: &SandboxConfig, volume: String) -> Result<Workspace, WorkspaceError> {
     let sha = RunSpec::new(
         "revparse",
         &cfg.scanner_image,

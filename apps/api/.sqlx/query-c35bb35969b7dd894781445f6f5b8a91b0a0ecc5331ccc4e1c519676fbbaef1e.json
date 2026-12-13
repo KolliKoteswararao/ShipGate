@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT plan_tier, agency_brand_name, agency_logo_url\n           FROM organizations WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plan_tier",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "agency_brand_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "agency_logo_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c35bb35969b7dd894781445f6f5b8a91b0a0ecc5331ccc4e1c519676fbbaef1e"
+}

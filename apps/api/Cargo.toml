@@ -20,11 +20,14 @@ argon2 = { version = "0.5", features = ["std"] }
 axum = { version = "0.8", features = ["macros"] }
 axum-extra = { version = "0.10", features = ["cookie"] }
 base64 = "0.22"
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
+flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hkdf = "0.12"
 hmac = "0.12"
 ipnet = "2"
-jsonwebtoken = { version = "9", default-features = false }
+png = "0.17"
+jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
 rand = "0.8"
 redis = { version = "0.32", default-features = false, features = ["tokio-comp", "connection-manager", "script", "streams"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }

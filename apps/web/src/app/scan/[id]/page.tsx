@@ -12,12 +12,12 @@ import { FindingDrawer } from "@/components/FindingDrawer";
 import { LiveTerminalStream, type LogLine } from "@/components/LiveTerminalStream";
 import { ScoreRing } from "@/components/ScoreRing";
 import { Button, buttonClass, cn, Spinner, GithubIcon } from "@/components/ui";
-import { api, ApiError, describeError } from "@/lib/api";
+import { api, ApiError, apiUrl, describeError } from "@/lib/api";
 import { CHECK_BY_KEY, CHECKS, summarize } from "@/lib/checks";
 import { usePageCommands, type PaletteCommand } from "@/lib/commands";
 import { useSession } from "@/lib/session";
 import { useScanStream } from "@/lib/sse";
-import type { Finding, Project, ScanDetail, ScanEvent } from "@/lib/types";
+import type { Finding, GithubStatus, Project, ScanDetail, ScanEvent } from "@/lib/types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_LOG_LINES = 2000;
@@ -54,6 +54,9 @@ export default function ScanPage() {
   const [celebrate, setCelebrate] = useState(false);
   const [badgeOpen, setBadgeOpen] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
+  const [github, setGithub] = useState<GithubStatus | null>(null);
+  const [certBusy, setCertBusy] = useState(false);
+  const [certError, setCertError] = useState<string | null>(null);
   const logSeq = useRef(0);
   const refetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevVerdict = useRef<{ score: number | null; blocked: boolean } | null>(null);
@@ -185,9 +188,15 @@ export default function ScanPage() {
   // The project (for the badge) when this tenant scan belongs to one.
   useEffect(() => {
     if (!scan?.project_id || !scan.org_id || !me) return;
-    api<{ project: Project }>(`/api/v1/orgs/${scan.org_id}/projects/${scan.project_id}`)
-      .then((r) => setProject(r.project))
-      .catch(() => setProject(null));
+    api<{ project: Project; github: GithubStatus }>(`/api/v1/orgs/${scan.org_id}/projects/${scan.project_id}`)
+      .then((r) => {
+        setProject(r.project);
+        setGithub(r.github);
+      })
+      .catch(() => {
+        setProject(null);
+        setGithub(null);
+      });
   }, [scan?.project_id, scan?.org_id, me]);
 
   const findingsFor = useMemo(() => {
@@ -211,6 +220,38 @@ export default function ScanPage() {
       void load();
     }
   }, [selected, scan, resume, load]);
+
+  // Signed PDF: fetched with the session cookie, then saved from a blob URL.
+  const downloadCertificate = useCallback(async () => {
+    if (!scan) return;
+    setCertError(null);
+    setCertBusy(true);
+    try {
+      const res = await fetch(apiUrl(`/api/v1/scans/${scan.id}/certificate.pdf`), { credentials: "include", cache: "no-store" });
+      if (!res.ok) {
+        setCertError(
+          res.status === 409
+            ? "The certificate is available once the scan has completed."
+            : res.status === 429
+              ? "Too many certificate downloads. Try again in a few minutes."
+              : "Couldn't create the certificate. Try again.",
+        );
+        return;
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `shipgate-certificate-${scan.id.slice(0, 8)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+      setCertError("Can't reach the ShipGate API. Check your connection and try again.");
+    } finally {
+      setCertBusy(false);
+    }
+  }, [scan]);
 
   const reverifyReason = !scan
     ? null
@@ -312,11 +353,26 @@ export default function ScanPage() {
               <span className="font-mono">{scan?.scan_mode === "guest" ? "guest scan" : "workspace scan"}</span>
             </div>
             {failedText && <p className="mt-3 text-sm text-crit">{failedText}</p>}
+            {certError && (
+              <p className="mt-3 text-sm text-crit" role="alert">
+                {certError}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2 lg:flex-col">
-            <Button disabled title="Signed PDF certificates are not available yet">
-              <FileDown className="size-4" /> Download PDF Certificate
-            </Button>
+            {scan?.org_id && me ? (
+              <Button
+                onClick={() => void downloadCertificate()}
+                disabled={certBusy || scan.status !== "completed" || running}
+                title={scan.status !== "completed" ? "Available once the scan has completed" : "Signed Ed25519 certificate of this scan"}
+              >
+                {certBusy ? <Spinner /> : <FileDown className="size-4" />} Download PDF Certificate
+              </Button>
+            ) : (
+              <Button disabled title="Certificates are issued for workspace scans. Sign in and scan a project to get one.">
+                <FileDown className="size-4" /> Download PDF Certificate
+              </Button>
+            )}
             {project ? (
               <Button onClick={() => setBadgeOpen((o) => !o)} aria-expanded={badgeOpen}>
                 <BadgeCheck className="size-4" /> Embed Verified Badge
@@ -370,6 +426,11 @@ export default function ScanPage() {
           busy: reverifying !== null,
           error: reverifyError,
           run: () => void runReverify(),
+        }}
+        fix={{
+          enabled: !!scan?.org_id && !!scan.target_repo && !!me && !running,
+          github,
+          projectHref: project ? `/projects/${project.id}?org=${project.org_id}` : null,
         }}
         onClose={() => select(null)}
       />

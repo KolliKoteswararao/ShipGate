@@ -86,6 +86,12 @@ impl CheckKey {
         CheckKey::ALL.into_iter().find(|k| k.key() == s)
     }
 
+    pub fn from_number(n: i16) -> Option<Self> {
+        usize::try_from(n - 1)
+            .ok()
+            .and_then(|i| CheckKey::ALL.get(i).copied())
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             CheckKey::ApiKeys => "Hidden API Keys",

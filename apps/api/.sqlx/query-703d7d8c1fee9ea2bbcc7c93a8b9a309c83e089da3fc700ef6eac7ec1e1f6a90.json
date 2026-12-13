@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, f.scan_id, f.check_key, f.status, f.severity, f.title,\n                  f.plain_english_impact, f.file_path, f.line_start, f.line_end,\n                  f.redacted_proof, f.remediation_steps, f.ai_diff, f.ai_diff_valid,\n                  f.ai_explanation, f.ai_verification, f.fix_state,\n                  s.target_repo, s.commit_sha, s.project_id,\n                  p.repo_full_name AS \"project_repo?\",\n                  p.github_installation_id AS \"installation_id?\"\n           FROM scan_findings f\n           JOIN scans s ON s.id = f.scan_id\n           LEFT JOIN projects p ON p.id = s.project_id\n           WHERE f.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "scan_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "check_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "severity",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "plain_english_impact",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "file_path",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "line_start",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "line_end",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "redacted_proof",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 11,
+        "name": "remediation_steps",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "ai_diff",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "ai_diff_valid",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 14,
+        "name": "ai_explanation",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 15,
+        "name": "ai_verification",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "fix_state",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "target_repo",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "commit_sha",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 19,
+        "name": "project_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 20,
+        "name": "project_repo?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 21,
+        "name": "installation_id?",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "703d7d8c1fee9ea2bbcc7c93a8b9a309c83e089da3fc700ef6eac7ec1e1f6a90"
+}

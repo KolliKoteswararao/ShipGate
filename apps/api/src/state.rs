@@ -26,4 +26,8 @@ pub struct AppState {
     /// Bounds concurrent Argon2id work (64 MiB each) to cap memory.
     pub hash_permits: Arc<Semaphore>,
     pub started_at: Instant,
+    /// GitHub App client (repository linking only; PRs are opened by the worker).
+    pub github: Arc<crate::github::GitHub>,
+    /// Ed25519 signer for Pre-Flight certificates.
+    pub signer: Arc<crate::certificate::CertSigner>,
 }

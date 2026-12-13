@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT check_number, check_key, status, severity\n           FROM scan_findings WHERE scan_id = $1\n           ORDER BY check_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "check_number",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 1,
+        "name": "check_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "severity",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ddcdc3899b0569cb613ae0510afcf991b71d7e5a836f944be7a43ffa39368b01"
+}

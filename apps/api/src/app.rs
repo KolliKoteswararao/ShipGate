@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{from_fn, from_fn_with_state};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post, put};
 use axum::Router;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -19,7 +19,7 @@ use crate::middleware::rate_limit::{enforce, policies, Policy};
 use crate::middleware::{
     auth::csrf_origin_guard, rbac::admin_guard, security_headers::security_headers,
 };
-use crate::routes::{admin, auth, badge, health, projects, scans};
+use crate::routes::{admin, auth, badge, certificates, findings, health, orgs, projects, scans};
 use crate::state::AppState;
 
 pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -57,6 +57,21 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/{id}/reverify/{check_key}",
             post(scans::reverify).layer(rl(policies::SCAN_CREATE)),
+        )
+        .route(
+            "/{id}/certificate.pdf",
+            get(certificates::certificate_pdf).layer(rl(policies::CERTIFICATE)),
+        );
+
+    let finding_routes = Router::new()
+        .route("/{id}", get(findings::get).layer(rl(policies::SCAN_READ)))
+        .route(
+            "/{id}/generate-fix",
+            post(findings::generate_fix).layer(rl(policies::AUTOFIX)),
+        )
+        .route(
+            "/{id}/open-pr",
+            post(findings::open_pr).layer(rl(policies::FIX_PR)),
         );
 
     let org_routes = Router::new()
@@ -71,14 +86,39 @@ pub fn build_router(state: AppState) -> Router {
             get(projects::get).layer(rl(policies::DASHBOARD_READ)),
         )
         .route(
+            "/{org_id}/projects/{id}/github",
+            post(projects::link_github)
+                .layer(rl(policies::SETTINGS))
+                .merge(delete(projects::unlink_github).layer(rl(policies::SETTINGS))),
+        )
+        .route(
             "/{org_id}/scans",
             get(projects::recent_scans).layer(rl(policies::DASHBOARD_READ)),
+        )
+        .route(
+            "/{org_id}/settings",
+            get(orgs::settings).layer(rl(policies::DASHBOARD_READ)),
+        )
+        .route(
+            "/{org_id}/ai-key",
+            put(orgs::put_ai_key)
+                .layer(rl(policies::SETTINGS))
+                .merge(delete(orgs::delete_ai_key).layer(rl(policies::SETTINGS))),
+        )
+        .route(
+            "/{org_id}/branding",
+            put(orgs::put_branding).layer(rl(policies::SETTINGS)),
         );
 
     let api_v1 = Router::new()
         .nest("/auth", auth_routes)
         .nest("/scans", scan_routes)
         .nest("/orgs", org_routes)
+        .nest("/findings", finding_routes)
+        .route(
+            "/certificates/{id}",
+            get(certificates::verify).layer(rl(policies::CERT_VERIFY)),
+        )
         .route(
             "/badge/{file}",
             get(badge::badge).layer(rl(policies::BADGE)),

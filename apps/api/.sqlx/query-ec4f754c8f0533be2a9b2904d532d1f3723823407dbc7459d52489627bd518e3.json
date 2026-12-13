@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects\n           SET github_installation_id = NULL, github_linked_by = NULL, github_linked_at = NULL\n           WHERE id = $1 AND org_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ec4f754c8f0533be2a9b2904d532d1f3723823407dbc7459d52489627bd518e3"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT encrypted_byok_key, byok_nonce FROM organizations WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "encrypted_byok_key",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 1,
+        "name": "byok_nonce",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "e2fd0fa85ce980e7cb26af3583ab0d871531b8669a1a9e218770e585992913ba"
+}

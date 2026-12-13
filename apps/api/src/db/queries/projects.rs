@@ -18,6 +18,9 @@ pub struct ProjectRow {
     pub staging_url: Option<String>,
     pub badge_public: bool,
     pub ci_gate_enabled: bool,
+    pub github_installation_id: Option<i64>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub github_linked_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -107,6 +110,42 @@ pub async fn list(conn: &mut PgConnection, org_id: Uuid) -> sqlx::Result<Vec<Pro
     .await
 }
 
+/// Records the GitHub App installation that covers the project's repository.
+/// RLS limits this to owners/admins of the active org.
+pub async fn link_github(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    id: Uuid,
+    installation_id: i64,
+    linked_by: Uuid,
+) -> sqlx::Result<bool> {
+    let r = sqlx::query!(
+        r#"UPDATE projects
+           SET github_installation_id = $3, github_linked_by = $4, github_linked_at = now()
+           WHERE id = $1 AND org_id = $2 AND repo_full_name IS NOT NULL"#,
+        id,
+        org_id,
+        installation_id,
+        linked_by
+    )
+    .execute(conn)
+    .await?;
+    Ok(r.rows_affected() == 1)
+}
+
+pub async fn unlink_github(conn: &mut PgConnection, org_id: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    let r = sqlx::query!(
+        r#"UPDATE projects
+           SET github_installation_id = NULL, github_linked_by = NULL, github_linked_at = NULL
+           WHERE id = $1 AND org_id = $2"#,
+        id,
+        org_id
+    )
+    .execute(conn)
+    .await?;
+    Ok(r.rows_affected() == 1)
+}
+
 pub async fn insert(
     conn: &mut PgConnection,
     org_id: Uuid,
@@ -136,7 +175,7 @@ pub async fn get(
     sqlx::query_as!(
         ProjectRow,
         r#"SELECT id, org_id, name, slug, repo_full_name, staging_url, badge_public,
-                  ci_gate_enabled, created_at
+                  ci_gate_enabled, github_installation_id, github_linked_at, created_at
            FROM projects WHERE id = $1 AND org_id = $2"#,
         id,
         org_id
