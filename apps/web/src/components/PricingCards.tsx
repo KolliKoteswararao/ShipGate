@@ -3,9 +3,9 @@
 import { Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { detectCurrency, type Currency } from "@/lib/billing";
 import { buttonClass, cn } from "./ui";
 
-type Currency = "USD" | "INR";
 
 interface Plan {
   id: string;
@@ -41,7 +41,7 @@ const PLANS: Plan[] = [
     blurb: "One project, ready for launch day.",
     features: ["Private repo audit", "1-click Auto-Fix PRs", "Signed PDF certificate", "Verified badge"],
     cta: "Get the Audit Pass",
-    href: "/auth/signup?plan=audit_pass",
+    href: "/billing?plan=audit_pass",
     featured: true,
   },
   {
@@ -53,7 +53,7 @@ const PLANS: Plan[] = [
     blurb: "Continuous protection for indie builders.",
     features: ["Unlimited private scans", "Auto-Fix PRs", "CI Ship-Gate on pull requests", "Security streak & timeline"],
     cta: "Start Solo",
-    href: "/auth/signup?plan=solo",
+    href: "/billing?plan=solo_monthly",
   },
   {
     id: "agency",
@@ -64,20 +64,9 @@ const PLANS: Plan[] = [
     blurb: "Ship client apps with your brand on the certificate.",
     features: ["Everything in Solo", "White-label PDF certificates", "Multiple client projects", "Team members"],
     cta: "Start Agency",
-    href: "/auth/signup?plan=agency",
+    href: "/billing?plan=agency_monthly",
   },
 ];
-
-function detectCurrency(): Currency {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (tz === "Asia/Kolkata" || tz === "Asia/Calcutta") return "INR";
-    if (navigator.languages?.some((l) => /-IN$/i.test(l))) return "INR";
-  } catch {
-    /* fall through */
-  }
-  return "USD";
-}
 
 export function PricingCards() {
   const [currency, setCurrency] = useState<Currency>("USD");

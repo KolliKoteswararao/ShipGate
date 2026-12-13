@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, describeError } from "./api";
+import { PLAN_REQUIRED } from "./billing";
 import type { FixView } from "./types";
 
 /** Plain-English text for the error codes the fix and PR jobs record. */
@@ -45,7 +46,7 @@ const FIX_ERRORS: Record<string, string> = {
 
 export function fixErrorText(code: string | null | undefined): string | null {
   if (!code) return null;
-  return FIX_ERRORS[code] ?? `The job stopped (${code}).`;
+  return FIX_ERRORS[code] ?? PLAN_REQUIRED[code] ?? `The job stopped (${code}).`;
 }
 
 const BUSY = new Set(["queued", "running"]);

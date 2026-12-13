@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { BadgeEmbedCard } from "@/components/BadgeEmbedCard";
+import { CiGateCard } from "@/components/CiGateCard";
 import { GithubAppCard } from "@/components/GithubAppCard";
 import { SecurityStreakCard } from "@/components/SecurityStreakCard";
 import { Button, buttonClass, cn, GradeBadge, Spinner, timeAgo, GithubIcon } from "@/components/ui";
@@ -127,6 +128,10 @@ function ProjectView() {
 
       <section className="mt-6">
         <GithubAppCard project={project} github={github} onChange={(p, g) => setData((d) => (d ? { ...d, project: p, github: g } : d))} />
+      </section>
+
+      <section className="mt-6">
+        <CiGateCard project={project} github={github} onChange={(p) => setData((d) => (d ? { ...d, project: p } : d))} />
       </section>
 
       <section className="mt-6 grid gap-6 lg:grid-cols-2">

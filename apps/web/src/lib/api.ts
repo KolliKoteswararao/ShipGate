@@ -1,3 +1,5 @@
+import { PLAN_REQUIRED } from "./billing";
+
 // Typed fetch wrapper for the ShipGate API.
 //
 // * The API origin is runtime config, rendered by the root layout into
@@ -107,6 +109,7 @@ export function describeError(e: unknown): string {
     if (e.status === 0 || e.status >= 500) {
       return `Something went wrong on our side${e.requestId ? ` (ref ${e.requestId.slice(0, 8)})` : ""}. Try again.`;
     }
+    if (e.status === 402) return PLAN_REQUIRED[e.message] ?? "This needs a paid plan. See the Billing page.";
     if (e.fields.length) return `Check these fields: ${e.fields.join(", ")}.`;
     return e.message;
   }

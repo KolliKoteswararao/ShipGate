@@ -118,6 +118,10 @@ code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -b "$B" -H "$ORIGIN" -H "
 [ "$code" = 404 ] || die "another workspace could request a fix for this finding (HTTP $code)"
 ok "another workspace cannot see the finding, its certificate, or request its fix"
 
+# Since Phase 5, AI fixes need a plan (or the org's own Claude key). Grant
+# this test project an Audit Pass the way a paid webhook would.
+. scripts/lib/test-entitlement.sh
+grant_test_pass "$ORG" "$PROJECT" >/dev/null || die "could not grant the test Audit Pass (is migration 0005 applied?)"
 curl -fsS -X POST -b "$A" -H "$ORIGIN" -H "$JSON" -d '{}' "$API/findings/$FINDING/generate-fix" >/dev/null || die "generate-fix was refused"
 printf '    waiting for the AI fix job'
 for _ in $(seq 1 120); do

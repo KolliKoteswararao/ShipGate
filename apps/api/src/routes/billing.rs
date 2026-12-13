@@ -400,7 +400,9 @@ pub async fn github_webhook(
 
     let event_id = format!("gh:{delivery}");
     let mut c = state.db.acquire().await?;
-    if q::webhook_seen(&mut c, &event_id).await? {
+    // Claim the delivery first, so two concurrent redeliveries can never
+    // both enqueue a gate run.
+    if !q::record_webhook(&mut c, "github", &event_id, &body_hash(&body)).await? {
         return Ok((
             StatusCode::OK,
             Json(json!({ "received": true, "duplicate": true })),
@@ -425,7 +427,6 @@ pub async fn github_webhook(
         )
         .await?;
     }
-    q::record_webhook(&mut c, "github", &event_id, &body_hash(&body)).await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(json!({ "received": true, "gated_projects": routes.len() })),

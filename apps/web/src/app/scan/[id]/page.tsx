@@ -17,6 +17,7 @@ import { CHECK_BY_KEY, CHECKS, summarize } from "@/lib/checks";
 import { usePageCommands, type PaletteCommand } from "@/lib/commands";
 import { useSession } from "@/lib/session";
 import { useScanStream } from "@/lib/sse";
+import { PRIVATE_SCAN_PLAN_TEXT } from "@/lib/billing";
 import type { Finding, GithubStatus, Project, ScanDetail, ScanEvent } from "@/lib/types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,6 +28,7 @@ const FAILURE_TEXT: Record<string, string> = {
   repo_clone_failed:
     "The repository could not be downloaded. If it is private, open the project and link it on the GitHub App card first (Install GitHub App, then Link repository), then run the scan again.",
   timeout: "The scan ran out of time.",
+  plan_required_private: PRIVATE_SCAN_PLAN_TEXT,
 };
 
 function tilesFromFindings(findings: Finding[], complete: boolean): Record<string, TileState> {
