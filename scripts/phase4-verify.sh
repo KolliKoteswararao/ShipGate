@@ -139,6 +139,10 @@ else
       printf '%s' "$FIX" | jget finding.ai_diff | sed 's/^/        /' ;;
     manual)
       note "Claude's diff did not pass git apply --check twice ($err); it is kept as a manual diff. Try Regenerate in the browser." ;;
+    failed)
+      [ "$err" = ai_request_rejected ] && die "Claude rejected the request. Its reason is in the worker log: docker compose -f infra/docker-compose.yml --env-file .env logs worker | grep 'AI request rejected'. The usual cause is an API account with no credits (console.anthropic.com -> Billing)."
+      [ "$err" = ai_key_invalid ] && die "Claude rejected the API key. Check ANTHROPIC_API_KEY in .env (it starts with sk-ant-), then re-run."
+      die "the AI fix job failed: $err (worker log: docker compose -f infra/docker-compose.yml --env-file .env logs worker)" ;;
     *)
       die "the AI fix job failed: $err (worker log: docker compose -f infra/docker-compose.yml --env-file .env logs worker)" ;;
   esac

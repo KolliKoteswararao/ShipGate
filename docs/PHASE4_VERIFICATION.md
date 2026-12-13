@@ -74,7 +74,8 @@ repositories you install it on.
 ## Step 3: put the values in `.env`
 
 Get a Claude API key from **https://console.anthropic.com** → *API keys* → *Create key*. It
-starts with `sk-ant-`.
+starts with `sk-ant-`. API usage is billed separately from a Claude Pro plan: add a few dollars
+of credits under *Billing* first (one fix costs about 5 cents).
 
 In the Ubuntu window, run these commands one at a time. Replace the example values with yours,
 and replace the Windows user name and `.pem` file name with your own:
@@ -183,6 +184,7 @@ GitHub can merge, and the certificate's verify page says *Genuine*.
 | Link says the App *is not installed on this repository* | Press **Install GitHub App** and include `shipgate-fix-test` |
 | Link says you can't push | Use a repository your GitHub account owns or can write to |
 | *No Claude API key is set* | Do step 3, or paste a key in Settings |
+| *Claude rejected the request* (`ai_request_rejected`) | Run `docker compose -f infra/docker-compose.yml --env-file .env logs worker \| grep "AI request rejected"` to see Claude's reason. Most often the API account has no credits: the Claude Pro plan does not include API usage, so add credits at console.anthropic.com → Billing (a fix costs about 5 cents) |
 | *Claude rejected the API key* | Check the key in console.anthropic.com and save it again |
 | *The affected file contains a secret* | Expected for some findings. ShipGate never sends files with secrets to the AI, so use the Fix Prompt tab |
 | *Manual diff: did not apply cleanly* | Press **Regenerate**. If it happens again, copy the Fix Prompt into Claude Code |

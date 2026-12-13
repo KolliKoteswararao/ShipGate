@@ -512,6 +512,8 @@ pub enum AiError {
     Truncated,
     #[error("model output did not match the schema")]
     BadOutput,
+    #[error("AI provider rejected the request")]
+    Rejected,
 }
 
 impl AiError {
@@ -523,6 +525,7 @@ impl AiError {
             AiError::Refused => "ai_refused",
             AiError::Truncated => "ai_truncated",
             AiError::BadOutput => "ai_bad_output",
+            AiError::Rejected => "ai_request_rejected",
         }
     }
 }
@@ -654,8 +657,18 @@ impl Claude {
             401 | 403 => return Err(AiError::KeyInvalid),
             429 => return Err(AiError::RateLimited),
             400 | 404 | 413 | 422 => {
-                tracing::warn!(status = status.as_u16(), "AI request rejected");
-                return Err(AiError::BadOutput);
+                // The provider's own error type and message (never our key or
+                // the request body) so an operator can see why it was refused.
+                let body: Value = resp.json().await.unwrap_or(Value::Null);
+                let kind = body["error"]["type"].as_str().unwrap_or("unknown");
+                let message: String = body["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(400)
+                    .collect();
+                tracing::warn!(status = status.as_u16(), error_type = kind, error_message = %message, model, "AI request rejected");
+                return Err(AiError::Rejected);
             }
             _ => return Err(AiError::Unavailable),
         }
@@ -672,15 +685,38 @@ pub fn parse_message(v: Value) -> Result<(FixJson, Value), AiError> {
         _ => {}
     }
     let content = v["content"].clone();
-    let text: String = content
-        .as_array()
-        .ok_or(AiError::BadOutput)?
+    let Some(blocks) = content.as_array() else {
+        tracing::warn!(stop_reason = ?v["stop_reason"].as_str(), "AI response has no content array");
+        return Err(AiError::BadOutput);
+    };
+    let text: String = blocks
         .iter()
         .filter(|b| b["type"] == "text")
         .filter_map(|b| b["text"].as_str())
         .collect();
-    let fix: FixJson = serde_json::from_str(text.trim()).map_err(|_| AiError::BadOutput)?;
+    let fix: FixJson = serde_json::from_str(strip_fence(text.trim())).map_err(|e| {
+        let kinds: Vec<&str> = blocks.iter().filter_map(|b| b["type"].as_str()).collect();
+        tracing::warn!(
+            stop_reason = ?v["stop_reason"].as_str(),
+            model = ?v["model"].as_str(),
+            blocks = ?kinds,
+            text_chars = text.len(),
+            json_error = %e,
+            "AI response text is not the expected JSON"
+        );
+        AiError::BadOutput
+    })?;
     Ok((fix, content))
+}
+
+/// Tolerates a ```json fence around the object (structured outputs should
+/// never add one, but a fallback model's answer is read the same way).
+fn strip_fence(t: &str) -> &str {
+    let Some(rest) = t.strip_prefix("```") else {
+        return t;
+    };
+    let rest = rest.strip_prefix("json").unwrap_or(rest);
+    rest.strip_suffix("```").unwrap_or(rest).trim()
 }
 
 pub fn retry_message(git_error: &str) -> Value {
@@ -698,6 +734,13 @@ pub fn retry_message(git_error: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fenced_json_is_still_read() {
+        let v = serde_json::json!({"stop_reason": "end_turn", "content": [{"type": "text",
+            "text": "```json\n{\"plain_english_explanation\":\"a\",\"unified_git_diff\":\"\",\"verification_step\":\"c\",\"claude_cursor_prompt\":\"d\"}\n```"}]});
+        assert_eq!(parse_message(v).unwrap().0.verification_step, "c");
+    }
 
     #[test]
     fn packed_context_cannot_close_our_prompt_sections() {

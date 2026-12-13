@@ -14,6 +14,7 @@ const FIX_ERRORS: Record<string, string> = {
   ai_refused: "Claude declined to write this fix. Use the remediation steps or the copy-paste prompt instead.",
   ai_truncated: "The fix was too long to generate in one go. Use the copy-paste prompt instead.",
   ai_bad_output: "Claude returned a fix ShipGate could not read. Try again.",
+  ai_request_rejected: "Claude rejected the request. The worker log says why (docker compose ... logs worker).",
   no_valid_fix: "Claude's diff still did not apply after a retry. It is shown below as a manual diff.",
   no_safe_patch: "The suggested diff touched files ShipGate never edits automatically. It is shown below for manual review.",
   file_contains_secret: "The affected file contains a secret, so it was never sent to the AI. Fix it manually with the prompt below.",
