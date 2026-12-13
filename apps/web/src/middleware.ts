@@ -10,12 +10,12 @@ export function middleware(request: NextRequest) {
 
   const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64");
   const isDev = process.env.NODE_ENV !== "production";
-  const apiOrigin = process.env.SHIPGATE_API_ORIGIN ?? "";
+  const apiOrigin = process.env.SHIPGATE_API_ORIGIN ?? "http://localhost:8080";
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'nonce-${nonce}'`,
-    "img-src 'self' data: blob:",
+    `img-src 'self' data: blob: ${apiOrigin}`.trim(),
     "font-src 'self'",
     `connect-src 'self' ${apiOrigin}`.trim(),
     "object-src 'none'",

@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.name, p.slug, p.repo_full_name, p.staging_url, p.badge_public,\n                  s.id AS \"latest_scan_id?\", s.status AS \"latest_status?\",\n                  s.score AS \"latest_score?\", s.grade AS \"latest_grade?\",\n                  s.launch_blocked AS \"latest_launch_blocked?\",\n                  s.completed_at AS \"latest_completed_at?\"\n           FROM projects p\n           LEFT JOIN LATERAL (\n               SELECT id, status, score, grade, launch_blocked, completed_at\n               FROM scans WHERE project_id = p.id\n               ORDER BY created_at DESC LIMIT 1\n           ) s ON true\n           WHERE p.org_id = $1\n           ORDER BY p.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "slug",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "repo_full_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "staging_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "badge_public",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "latest_scan_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "latest_status?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "latest_score?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "latest_grade?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "latest_launch_blocked?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 11,
+        "name": "latest_completed_at?",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "c7b876c54dfbf9cb0ec34619e71d1ccac8e93c22ae5e1a00b14620438275af44"
+}

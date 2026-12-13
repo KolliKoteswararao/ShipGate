@@ -1,6 +1,151 @@
-:root { color-scheme: dark; }
-body { margin: 0; background: #09090b; color: #fafafa; font-family: system-ui, sans-serif; }
-.hero { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
-.hero > div { max-width: 560px; text-align: center; }
-.hero h1 { font-size: 32px; margin: 0 0 12px; }
-.hero p { color: #a1a1aa; margin: 0; }
+@import "tailwindcss";
+
+/* Obsidian dark is the default; `.light` on <html> switches the tokens. */
+@custom-variant light (&:where(.light, .light *));
+
+:root {
+  color-scheme: dark;
+  --sg-bg: #09090b;
+  --sg-surface: #111113;
+  --sg-hover: #18181b;
+  --sg-line: #27272a;
+  --sg-fg: #fafafa;
+  --sg-muted: #a1a1aa;
+  --sg-faint: #71717a;
+  --sg-term: #0c0c0e;
+
+  /* Syntax tokens (Shiki maps tokens onto these classes, never inline styles). */
+  --tk-fg: #e4e4e7;
+  --tk-comment: #71717a;
+  --tk-string: #86efac;
+  --tk-keyword: #c4b5fd;
+  --tk-number: #fdba74;
+  --tk-function: #93c5fd;
+  --tk-type: #67e8f9;
+  --tk-property: #f9a8d4;
+  --tk-tag: #fca5a5;
+  --tk-attr: #fcd34d;
+  --tk-punct: #a1a1aa;
+}
+
+:root.light {
+  color-scheme: light;
+  --sg-bg: #fafafa;
+  --sg-surface: #ffffff;
+  --sg-hover: #f4f4f5;
+  --sg-line: #e4e4e7;
+  --sg-fg: #09090b;
+  --sg-muted: #52525b;
+  --sg-faint: #71717a;
+  --sg-term: #0c0c0e;
+
+  --tk-fg: #18181b;
+  --tk-comment: #71717a;
+  --tk-string: #15803d;
+  --tk-keyword: #6d28d9;
+  --tk-number: #c2410c;
+  --tk-function: #1d4ed8;
+  --tk-type: #0e7490;
+  --tk-property: #be185d;
+  --tk-tag: #b91c1c;
+  --tk-attr: #a16207;
+  --tk-punct: #52525b;
+}
+
+@theme inline {
+  --color-bg: var(--sg-bg);
+  --color-surface: var(--sg-surface);
+  --color-hover: var(--sg-hover);
+  --color-line: var(--sg-line);
+  --color-fg: var(--sg-fg);
+  --color-muted: var(--sg-muted);
+  --color-faint: var(--sg-faint);
+  --color-term: var(--sg-term);
+  --color-pass: #10b981;
+  --color-crit: #ef4444;
+  --color-warn: #f59e0b;
+  --color-fix: #6366f1;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@theme {
+  --animate-radar: radar 1.6s ease-out infinite;
+  --animate-glow: glow 2.4s ease-in-out infinite;
+  --animate-pulse-crit: pulse-crit 1.8s ease-in-out infinite;
+  --animate-fade-up: fade-up 0.5s ease-out both;
+  --animate-shimmer: shimmer 1.2s ease-out forwards;
+  --animate-blink: blink 1s step-end infinite;
+
+  @keyframes radar {
+    0% { transform: scale(0.6); opacity: 0.7; }
+    100% { transform: scale(2.4); opacity: 0; }
+  }
+  @keyframes glow {
+    0%, 100% { box-shadow: 0 0 0 1px rgb(99 102 241 / 0.35), 0 0 24px rgb(99 102 241 / 0.15); }
+    50% { box-shadow: 0 0 0 1px rgb(99 102 241 / 0.6), 0 0 44px rgb(99 102 241 / 0.32); }
+  }
+  @keyframes pulse-crit {
+    0%, 100% { box-shadow: 0 0 0 0 rgb(239 68 68 / 0.45); }
+    50% { box-shadow: 0 0 0 8px rgb(239 68 68 / 0); }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes shimmer {
+    0% { opacity: 0; transform: translateY(0) scale(0.6); }
+    30% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-120px) scale(1.1); }
+  }
+  @keyframes blink {
+    50% { opacity: 0; }
+  }
+}
+
+@layer base {
+  html { background: var(--sg-bg); }
+  body {
+    @apply bg-bg text-fg font-sans antialiased;
+    min-height: 100dvh;
+  }
+  ::selection { background: rgb(99 102 241 / 0.35); }
+  :focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+}
+
+/* Delays for staggered CSS entrances (no inline style attributes under CSP). */
+.stagger-1 { animation-delay: 60ms; }
+.stagger-2 { animation-delay: 120ms; }
+.stagger-3 { animation-delay: 180ms; }
+.stagger-4 { animation-delay: 240ms; }
+
+.tk-fg { color: var(--tk-fg); }
+.tk-comment { color: var(--tk-comment); font-style: italic; }
+.tk-string { color: var(--tk-string); }
+.tk-keyword { color: var(--tk-keyword); }
+.tk-number { color: var(--tk-number); }
+.tk-function { color: var(--tk-function); }
+.tk-type { color: var(--tk-type); }
+.tk-property { color: var(--tk-property); }
+.tk-tag { color: var(--tk-tag); }
+.tk-attr { color: var(--tk-attr); }
+.tk-punct { color: var(--tk-punct); }
+
+/* Particle positions for the celebration shimmer. */
+.spark-1 { left: 8%; animation-delay: 0ms; }
+.spark-2 { left: 18%; animation-delay: 90ms; }
+.spark-3 { left: 29%; animation-delay: 40ms; }
+.spark-4 { left: 41%; animation-delay: 140ms; }
+.spark-5 { left: 52%; animation-delay: 20ms; }
+.spark-6 { left: 63%; animation-delay: 110ms; }
+.spark-7 { left: 74%; animation-delay: 60ms; }
+.spark-8 { left: 86%; animation-delay: 160ms; }
+.spark-9 { left: 94%; animation-delay: 80ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT min(s.completed_at) FROM scans s\n               WHERE s.project_id = ANY($1) AND s.status = 'completed') AS first_completed_at,\n             (SELECT max(s.completed_at) FROM scans s\n               JOIN scan_findings f ON f.scan_id = s.id\n               WHERE s.project_id = ANY($1) AND s.status = 'completed'\n                 AND f.status = 'fail' AND f.check_key IN ('api_keys', 'git_secrets'))\n               AS last_secret_leak_at,\n             (SELECT count(*) FROM (\n                SELECT DISTINCT f.check_key, f.title, coalesce(f.file_path, '')\n                FROM scans s JOIN scan_findings f ON f.scan_id = s.id\n                WHERE s.project_id = ANY($1) AND s.status = 'completed'\n                  AND f.status = 'fail' AND f.severity = 'critical') d) AS \"critical_blocked!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "first_completed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "last_secret_leak_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "critical_blocked!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "00b6a0d4a3d1581b37b11f56b85773dbc377675b1b9622864dddfc95976b10e2"
+}

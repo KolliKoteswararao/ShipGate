@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, check_number, check_key, status, severity, title, plain_english_impact,\n                  file_path, line_start, line_end, redacted_proof, remediation_steps\n           FROM scan_findings WHERE scan_id = $1\n           ORDER BY check_number,\n                    array_position(ARRAY['critical','high','medium','low','info'], severity),\n                    created_at",
+  "query": "SELECT id, check_number, check_key, status, severity, title, plain_english_impact,\n                  file_path, line_start, line_end, redacted_proof, remediation_steps,\n                  ai_diff, ai_prompt, fix_pr_url\n           FROM scan_findings WHERE scan_id = $1\n           ORDER BY check_number,\n                    array_position(ARRAY['critical','high','medium','low','info'], severity),\n                    created_at",
   "describe": {
     "columns": [
       {
@@ -62,6 +62,21 @@
         "ordinal": 11,
         "name": "remediation_steps",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "ai_diff",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "ai_prompt",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "fix_pr_url",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -81,8 +96,11 @@
       true,
       true,
       false,
-      false
+      false,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "cd5f03098f42aa9d9075a5904e02af50bef5f995a497420b6a9e8d1583f5df21"
+  "hash": "2a900c2bf5fb57e846756fa1e99c339125c47ca98d5fc295a9c31a16f21d572c"
 }

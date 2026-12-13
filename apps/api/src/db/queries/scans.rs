@@ -45,6 +45,9 @@ pub struct FindingRow {
     pub line_end: Option<i32>,
     pub redacted_proof: serde_json::Value,
     pub remediation_steps: String,
+    pub ai_diff: Option<String>,
+    pub ai_prompt: Option<String>,
+    pub fix_pr_url: Option<String>,
 }
 
 pub async fn insert_guest(
@@ -105,7 +108,8 @@ pub async fn findings(conn: &mut PgConnection, scan_id: Uuid) -> sqlx::Result<Ve
     sqlx::query_as!(
         FindingRow,
         r#"SELECT id, check_number, check_key, status, severity, title, plain_english_impact,
-                  file_path, line_start, line_end, redacted_proof, remediation_steps
+                  file_path, line_start, line_end, redacted_proof, remediation_steps,
+                  ai_diff, ai_prompt, fix_pr_url
            FROM scan_findings WHERE scan_id = $1
            ORDER BY check_number,
                     array_position(ARRAY['critical','high','medium','low','info'], severity),
@@ -129,6 +133,18 @@ pub async fn status_severities(
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().map(|r| (r.status, r.severity)).collect())
+}
+
+/// Moves a completed scan back to `queued` for re-verification. Returns false
+/// when the scan is not completed (already running, or another re-verify won).
+pub async fn mark_requeued(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<bool> {
+    let r = sqlx::query!(
+        "UPDATE scans SET status = 'queued' WHERE id = $1 AND status = 'completed'",
+        id
+    )
+    .execute(conn)
+    .await?;
+    Ok(r.rows_affected() == 1)
 }
 
 pub async fn mark_running(conn: &mut PgConnection, id: Uuid) -> sqlx::Result<()> {

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scans SET status = 'queued' WHERE id = $1 AND status = 'completed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e883cd1ebc79dc67b44b35e05b7e745f25e401e925281cd7dc4c3d750da76a5c"
+}

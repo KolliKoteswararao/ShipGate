@@ -2,7 +2,7 @@
 
 Pre-launch security audits, live auth/database verification and verified Auto-Fix PRs for AI-built web apps.
 
-**Status: Phase 2 complete and verified (Linux and Windows/Docker Desktop)** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate). Phases 3–6 follow the master spec.
+**Status: Phase 3 built, awaiting verification sign-off** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3: interactive frontend, dashboard, badge). Phases 4–6 follow the master spec. Check Phase 3 with `bash scripts/phase3-verify.sh` (see docs/PHASE3_VERIFICATION.md).
 
 ## Layout
 
@@ -12,7 +12,8 @@ apps/api/                 Rust axum API (config, auth, RLS helper, crypto, middl
   src/db/mod.rs           pool + with_tenant_tx (transaction-local RLS context)
   src/db/queries/         compile-time checked SQLx queries
   src/middleware/         auth/CSRF, rbac + hidden admin guard, rate_limit, security_headers, ssrf_guard
-  src/routes/             auth (Argon2id, refresh rotation, GitHub OAuth PKCE), admin, health, scans (+SSE)
+  src/routes/             auth (Argon2id, refresh rotation, GitHub OAuth PKCE), admin, health, scans (+SSE),
+                          projects (dashboard, streak, timeline), badge (public SVG shield)
   src/engine/             docker_sandbox, orchestrator (JoinSet), checks/ (19), scanners, live probes,
                           registry (slopsquatting), scoring, events (Redis Streams), queue/worker
   src/crypto.rs           AES-256-GCM envelope encryption, HKDF, HMAC
@@ -20,8 +21,12 @@ apps/api/                 Rust axum API (config, auth, RLS helper, crypto, middl
   src/tokens.rs           JWT, refresh tokens, PKCE, sealed cookies
   tests/rls_isolation.rs  cross-tenant RLS tests (real Postgres)
   .sqlx/                  offline query metadata (build without a DB)
-apps/web/                 Next.js 15 skeleton (nonce CSP, no source maps, deny rules)
-migrations/               0001 schema + RLS, 0002 scan engine (requested_by, access helpers)
+apps/web/                 Next.js 15 app (nonce CSP, no source maps, deny rules, no inline styles)
+  src/app/                landing, scan/[id] Mission Control, dashboard, projects/[id], auth/signin|signup
+  src/components/         HeroScanBar, ScoreRing, BentoSecurityMatrix, LiveTerminalStream, FindingDrawer,
+                          DiffView (Shiki, class-based), BadgeEmbedCard, CommandPalette (Cmd+K), ScoreTimeline
+  src/lib/                api.ts (cookie auth + refresh retry), sse.ts (resumable EventSource), validation (Zod)
+migrations/               0001 schema + RLS, 0002 scan engine, 0003 dashboard index + public badge function
 rules/                    original opengrep rules (35), nuclei templates, gitleaks scan config
 workers/scanner-runner/   pinned gitleaks/opengrep/osv-scanner/trivy/nuclei/repomix image
 workers/auth-sim-worker/  Playwright 2-user BOLA/IDOR/RLS simulator

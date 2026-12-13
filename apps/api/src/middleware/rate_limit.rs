@@ -109,6 +109,20 @@ pub mod policies {
         window_secs: 60,
         key_by: KeyBy::UserOrIp,
     };
+    /// Dashboard and project reads.
+    pub const DASHBOARD_READ: Policy = Policy {
+        name: "dashboard_read",
+        limit: 120,
+        window_secs: 60,
+        key_by: KeyBy::UserOrIp,
+    };
+    /// Public badge images (cached for 5 minutes downstream).
+    pub const BADGE: Policy = Policy {
+        name: "badge",
+        limit: 300,
+        window_secs: 60,
+        key_by: KeyBy::Ip,
+    };
     /// Opening SSE streams (each holds a connection for up to 20 minutes).
     pub const SCAN_STREAM: Policy = Policy {
         name: "scan_stream",

@@ -584,3 +584,85 @@ async fn scan_access_helpers_never_leak_other_tenants_scans() {
 
     cleanup(&pool, &[&a, &b]).await;
 }
+
+#[tokio::test]
+async fn dashboard_and_badge_queries_never_leak_other_tenants() {
+    use shipgate_api::db::queries::projects as pq;
+
+    let pool = pool(4).await;
+    let a = new_tenant(&pool, "dash-a").await;
+    let b = new_tenant(&pool, "dash-b").await;
+    let project = new_project(&pool, &a).await;
+
+    // Org B, even naming org A's id, sees no projects, no project, no scans.
+    let (a_org, b_user, b_org) = (a.org, b.user, b.org);
+    let (listed, got, recent, own) =
+        with_tenant_tx(&pool, TenantCtx::org(b_user, b_org), move |c| {
+            Box::pin(async move {
+                Ok::<_, sqlx::Error>((
+                    pq::list(c, a_org).await?.len(),
+                    pq::get(c, a_org, project).await?.is_some(),
+                    pq::recent_scans(c, a_org, 20).await?.len(),
+                    pq::list(c, b_org).await?.len(),
+                ))
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!((listed, got, recent, own), (0, false, 0, 0));
+
+    // Streak inputs over a foreign project id are empty, not leaked.
+    let s = with_tenant_tx(&pool, TenantCtx::org(b_user, b_org), move |c| {
+        Box::pin(async move { pq::streak(c, &[project]).await })
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.critical_blocked, 0);
+    assert!(s.first_completed_at.is_none());
+
+    // The owner sees it.
+    let (a_user, a_org2) = (a.user, a.org);
+    let n = with_tenant_tx(&pool, TenantCtx::org(a_user, a_org2), move |c| {
+        Box::pin(async move { pq::list(c, a_org2).await })
+    })
+    .await
+    .unwrap();
+    assert_eq!(n.len(), 1);
+
+    // Public badge: visible while badge_public, gone once the owner hides it.
+    let slug: String = with_tenant_tx(&pool, TenantCtx::org(a_user, a_org2), move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!("SELECT slug FROM projects WHERE id = $1", project)
+                .fetch_one(&mut *c)
+                .await
+        })
+    })
+    .await
+    .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let badge = pq::public_badge(&mut conn, &slug).await.unwrap().unwrap();
+    assert_eq!(badge.project_name, "Secret Project");
+    assert!(badge.grade.is_none(), "no scans yet");
+    drop(conn);
+    with_tenant_tx(&pool, TenantCtx::org(a_user, a_org2), move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE projects SET badge_public = false WHERE id = $1",
+                project
+            )
+            .execute(&mut *c)
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(pq::public_badge(&mut conn, &slug).await.unwrap().is_none());
+    assert!(pq::public_badge(&mut conn, "does-not-exist")
+        .await
+        .unwrap()
+        .is_none());
+    drop(conn);
+
+    cleanup(&pool, &[&a, &b]).await;
+}

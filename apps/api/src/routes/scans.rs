@@ -16,7 +16,7 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::IntoResponse;
@@ -81,6 +81,13 @@ pub struct TenantScanRequest {
 pub struct ReverifyRequest {
     #[validate(nested)]
     pub auth: Option<AuthSimConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StreamQuery {
+    /// Resume after this stream entry id. EventSource cannot set
+    /// `Last-Event-ID` on a fresh connection, e.g. after a re-verify.
+    pub after: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -257,11 +264,16 @@ pub async fn reverify(
     if ctx.org_id.is_none() || ctx.user_id != Some(user.user_id) {
         return Err(AppError::NotFound);
     }
-    let status = tenant_tx(&state.db, ctx, move |c| {
-        Box::pin(async move { Ok(q::get(c, scan_id).await?.ok_or(AppError::NotFound)?.status) })
+    // Atomically completed -> queued, so the stream does not replay the old
+    // verdict as final and two concurrent re-verifies cannot both start.
+    let requeued = tenant_tx(&state.db, ctx, move |c| {
+        Box::pin(async move {
+            q::get(c, scan_id).await?.ok_or(AppError::NotFound)?;
+            Ok(q::mark_requeued(c, scan_id).await?)
+        })
     })
     .await?;
-    if status != "completed" {
+    if !requeued {
         return Err(AppError::Conflict("scan is still running"));
     }
     enqueue(&state, scan_id, Some(key), req.auth.as_ref()).await?;
@@ -285,6 +297,7 @@ fn is_terminal(json: &str) -> bool {
 pub async fn stream(
     State(state): State<AppState>,
     Path(scan_id): Path<Uuid>,
+    Query(query): Query<StreamQuery>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, AppError> {
     let ctx = access(&state, scan_id, &headers).await?;
@@ -295,6 +308,7 @@ pub async fn stream(
     let last_id = headers
         .get("last-event-id")
         .and_then(|v| v.to_str().ok())
+        .or(query.after.as_deref())
         .filter(|s| valid_stream_id(s))
         .unwrap_or("0")
         .to_string();

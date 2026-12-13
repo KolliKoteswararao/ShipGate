@@ -19,7 +19,7 @@ use crate::middleware::rate_limit::{enforce, policies, Policy};
 use crate::middleware::{
     auth::csrf_origin_guard, rbac::admin_guard, security_headers::security_headers,
 };
-use crate::routes::{admin, auth, health, scans};
+use crate::routes::{admin, auth, badge, health, projects, scans};
 use crate::state::AppState;
 
 pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -59,9 +59,30 @@ pub fn build_router(state: AppState) -> Router {
             post(scans::reverify).layer(rl(policies::SCAN_CREATE)),
         );
 
+    let org_routes = Router::new()
+        .route(
+            "/{org_id}/projects",
+            get(projects::list)
+                .layer(rl(policies::DASHBOARD_READ))
+                .merge(post(projects::create).layer(rl(policies::MUTATION))),
+        )
+        .route(
+            "/{org_id}/projects/{id}",
+            get(projects::get).layer(rl(policies::DASHBOARD_READ)),
+        )
+        .route(
+            "/{org_id}/scans",
+            get(projects::recent_scans).layer(rl(policies::DASHBOARD_READ)),
+        );
+
     let api_v1 = Router::new()
         .nest("/auth", auth_routes)
         .nest("/scans", scan_routes)
+        .nest("/orgs", org_routes)
+        .route(
+            "/badge/{file}",
+            get(badge::badge).layer(rl(policies::BADGE)),
+        )
         .route("/me", get(auth::me))
         .layer(from_fn_with_state(state.clone(), csrf_origin_guard));
 

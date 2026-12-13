@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT project_name AS \"project_name!\", grade, score, launch_blocked, verified_at\n           FROM app.public_badge($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "project_name!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "grade",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "score",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "launch_blocked",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "verified_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ceffd7f09dbf10ee006a20e7665034bb407be720b38e14e01524d3293965de07"
+}
