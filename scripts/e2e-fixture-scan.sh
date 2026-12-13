@@ -38,6 +38,22 @@ FIX_PID=$!
 sleep 2
 curl -fsS -o /dev/null "http://127.0.0.1:4000/" || { echo "fixture server did not start on port 4000 (is something else using it?)"; cat "$WORK/fixture.log"; exit 1; }
 
+# Ports 4000 (practice app) and 9418 (git) must be ours. If another program
+# (e.g. another project's dev server on Windows) owns them, containers reach
+# that program instead and every check is wrong. Check from a container, the
+# same way the scanner sees them.
+kill -0 "$FIX_PID" 2>/dev/null || { echo "STOPPED: port 4000 is already used by another program. Stop it and retry."; cat "$WORK/fixture.log"; exit 1; }
+kill -0 "$GIT_PID" 2>/dev/null || { echo "STOPPED: port 9418 is already used by another program (often an old 'git daemon'). Stop it and retry."; exit 1; }
+if ! docker run --rm --entrypoint sh shipgate-scanner-runner:latest -c \
+     "curl -fsS --max-time 5 http://$GW:4000/ | grep -q 'Acme Notes' && git ls-remote git://$GW:9418/fixtures/acme-notes.git >/dev/null"; then
+  echo "STOPPED: containers reach a different program on $GW port 4000 or 9418, not the practice app."
+  echo "         Another program on this computer (for example another project's dev server) is using one of those ports."
+  echo "         Windows: in PowerShell run   netstat -ano | findstr \":4000 :9418\""
+  echo "         and stop that program (taskkill /PID <number> /F), then run this script again."
+  exit 1
+fi
+echo "    containers reach the practice app and its git repo"
+
 echo "==> submitting guest scan"
 BODY=$(cat <<JSON
 {"repo":"fixtures/acme-notes","target_url":"http://$GW:4000/",

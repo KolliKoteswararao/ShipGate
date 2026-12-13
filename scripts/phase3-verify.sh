@@ -34,6 +34,7 @@ step "C. Website and badge checks"
 WEB=http://127.0.0.1:3000
 for _ in $(seq 1 60); do curl -fsS -o /dev/null "$WEB/" 2>/dev/null && break; sleep 2; done
 HDRS="$(curl -fsS -D - -o /dev/null "$WEB/")" || die "the website at $WEB is not answering"
+curl -fsS "$WEB/" | grep -q "ShipGate" || die "port 3000 is answered by a different program, not ShipGate. Stop that program (Windows PowerShell: netstat -ano | findstr :3000, then taskkill /PID <number> /F) and run this script again."
 grep -qi "^content-security-policy:.*'nonce-" <<<"$HDRS" || die "missing nonce-based Content-Security-Policy"
 grep -qi "^x-frame-options: DENY" <<<"$HDRS" || die "missing X-Frame-Options"
 grep -qi "^strict-transport-security:" <<<"$HDRS" || die "missing Strict-Transport-Security"
