@@ -13,16 +13,19 @@ step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[31mSTOPPED: %s\033[0m\n' "$*"; exit 1; }
 ok() { printf '    \033[32mok\033[0m  %s\n' "$*"; }
 
-step "A. Type-check, build and audit the web app (apps/web)"
-command -v npm >/dev/null || die "'npm' is not installed. See docs/PHASE2_WINDOWS_GUIDE.md, step 3."
-(
-  cd apps/web
+step "A. Type-check, build and audit the web app (apps/web), inside a Node container"
+# Runs in Docker so it never depends on (or picks up Windows') npm on this machine.
+docker info >/dev/null 2>&1 || die "Docker is not running. Open Docker Desktop, wait for 'Engine running', then retry."
+docker run --rm -v "$ROOT/apps/web:/src:ro" -e NEXT_TELEMETRY_DISABLED=1 node:22-alpine sh -ec '
+  mkdir /app
+  tar -C /src --exclude=./node_modules --exclude=./.next -cf - . | tar -C /app -xf -
+  cd /app
   npm ci --no-audit --no-fund >/dev/null
   npm run typecheck
-  npm run build >/tmp/shipgate-web-build.log 2>&1 || { tail -40 /tmp/shipgate-web-build.log; exit 1; }
-  ok "next build succeeded"
+  npm run build > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; exit 1; }
+  echo "    next build succeeded"
   npm audit --omit=dev
-) || die "the web app did not type-check or build (output above)"
+' || die "the web app did not type-check or build (output above)"
 
 step "B. Phase 2 check again (rebuilds and restarts everything, including the new web app)"
 bash scripts/phase2-verify.sh
