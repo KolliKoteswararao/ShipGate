@@ -5,6 +5,8 @@
 #   Anywhere else:                PGHOST=... PGUSER=... PGDATABASE=... MIGRATIONS_DIR=... ./migrate.sh
 set -euo pipefail
 DIR="${MIGRATIONS_DIR:-/migrations}"
+# Only warnings and errors: idempotent "already exists" NOTICEs are noise.
+export PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning"
 PSQL=(psql -v ON_ERROR_STOP=1 -X -q --username "${PGUSER:-${POSTGRES_USER:-postgres}}" --dbname "${PGDATABASE:-${POSTGRES_DB:-shipgate}}")
 
 "${PSQL[@]}" <<'SQL'

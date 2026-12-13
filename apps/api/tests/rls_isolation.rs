@@ -255,7 +255,7 @@ async fn scans_and_findings_are_tenant_isolated() {
     let scan_a = with_tenant_tx(&pool, TenantCtx::org(a.user, a.org), |c| {
         Box::pin(async move {
             let scan: Uuid = sqlx::query_scalar!(
-                "INSERT INTO scans (project_id, org_id, target_repo, scan_mode) VALUES ($1, $2, 'acme/app', 'full') RETURNING id",
+                "INSERT INTO scans (project_id, org_id, target_repo, scan_mode, requested_by) VALUES ($1, $2, 'acme/app', 'full', app.current_user_id()) RETURNING id",
                 pa,
                 a_org
             )
@@ -477,4 +477,110 @@ async fn app_role_cannot_read_admin_metrics_or_escalate() {
         "{err:?}"
     );
     cleanup(&pool, &[&t]).await;
+}
+
+#[tokio::test]
+async fn scan_access_helpers_never_leak_other_tenants_scans() {
+    use shipgate_api::db::queries::scans as q;
+    use shipgate_api::engine::types::{CheckKey, FindingDraft, Severity};
+
+    let pool = pool(4).await;
+    let a = new_tenant(&pool, "scan-a").await;
+    let b = new_tenant(&pool, "scan-b").await;
+
+    // A tenant scan created through the engine's own query module.
+    let tenant_scan = Uuid::new_v4();
+    let a_org = a.org;
+    with_tenant_tx(&pool, TenantCtx::org(a.user, a.org), move |c| {
+        Box::pin(async move {
+            q::insert_tenant(
+                c,
+                tenant_scan,
+                a_org,
+                None,
+                Some("https://example.com/"),
+                None,
+            )
+            .await?;
+            let f = FindingDraft::fail(CheckKey::ApiKeys, Severity::Critical, "k")
+                .impact("i")
+                .fix("f");
+            q::insert_finding(c, tenant_scan, &f).await?;
+            Ok::<_, sqlx::Error>(())
+        })
+    })
+    .await
+    .unwrap();
+
+    // Member of org A resolves it; member of org B gets NULL (not "forbidden").
+    let org_for = |user: Uuid| {
+        let pool = pool.clone();
+        async move {
+            with_tenant_tx(&pool, TenantCtx::user(user), move |c| {
+                Box::pin(async move { q::org_for_member(c, tenant_scan).await })
+            })
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(org_for(a.user).await, Some(a.org));
+    assert_eq!(org_for(b.user).await, None);
+
+    // The worker route records who requested it, so RLS can be applied.
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        q::route(&mut conn, tenant_scan).await.unwrap(),
+        Some((Some(a.org), Some(a.user)))
+    );
+    assert!(!q::is_guest(&mut conn, tenant_scan).await.unwrap());
+    drop(conn);
+
+    // Org B cannot read it, its findings, or delete them.
+    let (b_user, b_org) = (b.user, b.org);
+    let (row, findings, deleted) = with_tenant_tx(&pool, TenantCtx::org(b_user, b_org), move |c| {
+        Box::pin(async move {
+            Ok::<_, sqlx::Error>((
+                q::get(c, tenant_scan).await?,
+                q::findings(c, tenant_scan).await?,
+                q::delete_check(c, tenant_scan, "api_keys").await?,
+            ))
+        })
+    })
+    .await
+    .unwrap();
+    assert!(row.is_none());
+    assert!(findings.is_empty());
+    assert_eq!(deleted, 0);
+
+    // A guest capability for one scan id never opens a tenant scan.
+    let leaked = with_tenant_tx(&pool, TenantCtx::guest_scan(tenant_scan), move |c| {
+        Box::pin(async move { q::findings(c, tenant_scan).await })
+    })
+    .await
+    .unwrap();
+    assert!(leaked.is_empty());
+
+    // Guest scans: visible only under their own id.
+    let g1 = Uuid::new_v4();
+    let g2 = Uuid::new_v4();
+    for g in [g1, g2] {
+        with_tenant_tx(&pool, TenantCtx::guest_scan(g), move |c| {
+            Box::pin(async move {
+                q::insert_guest(c, g, Some("https://example.com/"), None, "iphash").await
+            })
+        })
+        .await
+        .unwrap();
+    }
+    let cross = with_tenant_tx(&pool, TenantCtx::guest_scan(g1), move |c| {
+        Box::pin(async move { q::get(c, g2).await })
+    })
+    .await
+    .unwrap();
+    assert!(cross.is_none());
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(q::is_guest(&mut conn, g1).await.unwrap());
+    drop(conn);
+
+    cleanup(&pool, &[&a, &b]).await;
 }

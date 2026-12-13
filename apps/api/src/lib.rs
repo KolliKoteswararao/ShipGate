@@ -7,6 +7,7 @@ pub mod app;
 pub mod config;
 pub mod crypto;
 pub mod db;
+pub mod engine;
 pub mod error;
 pub mod middleware;
 pub mod password;

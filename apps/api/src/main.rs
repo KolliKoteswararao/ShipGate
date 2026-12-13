@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use shipgate_api::config::Config;
 use shipgate_api::crypto::EnvelopeCipher;
+use shipgate_api::engine::queue::{self, WorkerDeps};
 use shipgate_api::middleware::rate_limit::RateLimiter;
 use shipgate_api::state::AppState;
 use shipgate_api::tokens::Keys;
@@ -29,16 +30,55 @@ async fn main() {
     }
 }
 
+/// Process roles. The public API never needs the Docker socket; only the
+/// worker role launches sandboxes, so it can run as a separate private service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Api,
+    Worker,
+    All,
+}
+
+fn mode() -> anyhow::Result<Mode> {
+    match std::env::var("SHIPGATE_MODE").as_deref().unwrap_or("api") {
+        "api" => Ok(Mode::Api),
+        "worker" => Ok(Mode::Worker),
+        "all" => Ok(Mode::All),
+        other => anyhow::bail!("SHIPGATE_MODE must be api, worker or all (got {other:?})"),
+    }
+}
+
+/// A short, docker/redis-safe identifier for this process instance.
+fn instance_id() -> String {
+    let host: String = std::env::var("HOSTNAME")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(48)
+        .collect();
+    if host.is_empty() {
+        "local".to_string()
+    } else {
+        host
+    }
+}
+
 async fn run() -> anyhow::Result<()> {
     // Fail fast: refuse to start with missing or weak configuration.
     let cfg = Config::from_env().map_err(|e| anyhow::anyhow!("{e}"))?;
-    tracing::info!(env = ?cfg.app_env, github_oauth = cfg.github_oauth.is_some(), "configuration loaded");
+    let mode = mode()?;
+    tracing::info!(env = ?cfg.app_env, ?mode, github_oauth = cfg.github_oauth.is_some(), "configuration loaded");
+
+    // One-shot maintenance command: refresh the offline vulnerability DBs.
+    if std::env::args().nth(1).as_deref() == Some("refresh-vulndb") {
+        return queue::refresh_vulndb(&cfg.sandbox).await;
+    }
 
     let pool = db::connect(cfg.database_url.expose(), cfg.database_max_connections).await?;
     db::assert_least_privilege(&pool).await?;
 
     let redis_client = redis::Client::open(cfg.redis_url.expose())?;
-    let redis = redis::aio::ConnectionManager::new(redis_client).await?;
+    let redis = redis::aio::ConnectionManager::new(redis_client.clone()).await?;
 
     let keys = Keys::new(cfg.jwt_signing_secret.expose());
     let cipher = EnvelopeCipher::new(&cfg.encryption_master_key)?;
@@ -63,6 +103,33 @@ async fn run() -> anyhow::Result<()> {
         hash_permits: Arc::new(Semaphore::new(4)),
         started_at: Instant::now(),
     };
+
+    if mode != Mode::Api {
+        // Registry lookups (slopsquatting guard) go only to fixed public
+        // registries; never used with customer-supplied URLs.
+        let registry_http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(std::time::Duration::from_secs(15))
+            .user_agent("ShipGate-Registry-Verifier/0.1 (+https://shipgate.dev)")
+            .build()?;
+        queue::spawn_workers(WorkerDeps {
+            db: state.db.clone(),
+            redis: state.redis.clone(),
+            redis_client,
+            cipher: state.cipher.clone(),
+            sandbox: Arc::new(state.cfg.sandbox.clone()),
+            http: registry_http,
+            instance: instance_id(),
+        })
+        .await?;
+    }
+    if mode == Mode::Worker {
+        tracing::info!("worker mode: no HTTP listener");
+        shutdown_signal().await;
+        pool.close().await;
+        return Ok(());
+    }
 
     let router = app::build_router(state);
     let listener = tokio::net::TcpListener::bind(addr).await?;

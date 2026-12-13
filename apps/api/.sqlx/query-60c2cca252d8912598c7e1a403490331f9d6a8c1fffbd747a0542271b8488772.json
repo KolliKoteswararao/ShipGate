@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM scan_findings WHERE scan_id = $1 AND check_key = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "60c2cca252d8912598c7e1a403490331f9d6a8c1fffbd747a0542271b8488772"
+}

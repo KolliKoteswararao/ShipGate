@@ -1,0 +1,31 @@
+id: shipgate-unauthenticated-admin
+info:
+  name: ShipGate - admin surface reachable without authentication
+  author: shipgate
+  severity: high
+  description: Original ShipGate template. Requests common admin/debug paths with no credentials and reports those that return admin content instead of a login page, redirect, 401/403 or 404.
+  tags: shipgate,admin
+  metadata:
+    shipgate_check: admin_routes
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/admin"
+      - "{{BaseURL}}/admin/"
+      - "{{BaseURL}}/dashboard/admin"
+      - "{{BaseURL}}/internal"
+      - "{{BaseURL}}/api/admin"
+      - "{{BaseURL}}/api/admin/users"
+      - "{{BaseURL}}/debug"
+    stop-at-first-match: false
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex: ['(?i)(admin|dashboard|manage users|"email"\s*:|"role"\s*:|debug)']
+      - type: regex
+        part: body
+        negative: true
+        regex: ['(?i)(type="password"|sign in|log in|login required|unauthori[sz]ed|forbidden)']

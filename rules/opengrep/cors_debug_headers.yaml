@@ -1,0 +1,45 @@
+# Checks 8, 10, 11 and 12 (static side).
+rules:
+  - id: sg-cors-reflect-any-origin
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: CORS reflects any origin (or uses '*') while allowing credentials; any website can make authenticated requests as your users.
+    metadata: { shipgate_check: cors_settings, shipgate_severity: high, confidence: high, remediation: "origin: process.env.ALLOWED_ORIGINS.split(',') with exact matches only." }
+    pattern-either:
+      - pattern: 'cors({..., origin: true, ..., credentials: true, ...})'
+      - pattern: 'cors({..., credentials: true, ..., origin: true, ...})'
+      - pattern: 'cors({..., origin: "*", ..., credentials: true, ...})'
+      - pattern: 'cors({..., credentials: true, ..., origin: "*", ...})'
+  - id: sg-cors-header-reflect
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Access-Control-Allow-Origin is set from the request's Origin header.
+    metadata: { shipgate_check: cors_settings, shipgate_severity: high, confidence: high, remediation: "Compare the Origin against an explicit allowlist before echoing it." }
+    pattern: $RES.setHeader("Access-Control-Allow-Origin", $REQ.headers.origin)
+  - id: sg-next-browser-source-maps
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: productionBrowserSourceMaps is enabled; your original source code is downloadable.
+    metadata: { shipgate_check: debug_mode, shipgate_severity: medium, confidence: high, remediation: "Set productionBrowserSourceMaps: false." }
+    pattern: '{..., productionBrowserSourceMaps: true, ...}'
+  - id: sg-python-debug-true
+    languages: [python]
+    severity: ERROR
+    message: Debug mode is enabled in application code.
+    metadata: { shipgate_check: debug_mode, shipgate_severity: high, confidence: high, remediation: "Read DEBUG from the environment and default to False." }
+    pattern-either:
+      - pattern: DEBUG = True
+      - pattern: $APP.run(..., debug=True, ...)
+  - id: sg-env-debug-true
+    languages: [generic]
+    severity: WARNING
+    message: A tracked env file enables DEBUG.
+    metadata: { shipgate_check: debug_mode, shipgate_severity: medium, confidence: medium, remediation: "Never enable debug flags in committed or production env files." }
+    paths: { include: [".env", ".env.production", ".env.local"] }
+    pattern-regex: (?im)^\s*(APP_)?DEBUG\s*=\s*(true|1|on)\s*$
+  - id: sg-x-powered-by
+    languages: [javascript, typescript]
+    severity: INFO
+    message: The server advertises its framework version via X-Powered-By.
+    metadata: { shipgate_check: security_headers, shipgate_severity: low, confidence: high, remediation: "app.disable('x-powered-by') and drop version headers." }
+    pattern: $RES.setHeader("X-Powered-By", ...)

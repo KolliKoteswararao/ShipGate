@@ -81,6 +81,18 @@ pub struct SandboxConfig {
     pub auth_sim_image: String,
     pub scan_timeout_secs: u64,
     pub scan_memory_limit_mb: u64,
+    /// Max scans executing at once in this API process.
+    pub scan_concurrency: usize,
+    /// Path or name of the docker CLI used to launch sandboxes.
+    pub docker_bin: String,
+    /// Named volume holding offline vulnerability databases (osv + trivy).
+    pub vulndb_volume: String,
+    /// Git host repositories are cloned from. Always https://github.com in
+    /// production; a local git daemon may be used in development fixtures.
+    pub git_base_url: String,
+    /// Development only: private networks the SSRF guard may reach (for local
+    /// vulnerable fixtures). Rejected at startup in production.
+    pub ssrf_dev_allow: Vec<IpNet>,
 }
 
 #[derive(Debug, Clone)]
@@ -576,7 +588,67 @@ impl Config {
                 .to_string(),
             scan_timeout_secs: r.parse_num("SCAN_TIMEOUT_SECS", 120),
             scan_memory_limit_mb: r.parse_num("SCAN_MEMORY_LIMIT_MB", 512),
+            scan_concurrency: r.parse_num("SCAN_CONCURRENCY", 2),
+            docker_bin: r.get("DOCKER_BIN").unwrap_or("docker").to_string(),
+            vulndb_volume: r
+                .get("VULNDB_VOLUME")
+                .unwrap_or("shipgate-vulndb")
+                .to_string(),
+            git_base_url: r
+                .get("SCAN_GIT_BASE_URL")
+                .unwrap_or("https://github.com")
+                .trim_end_matches('/')
+                .to_string(),
+            ssrf_dev_allow: Vec::new(),
         };
+        let mut sandbox = sandbox;
+        if !(1..=8).contains(&sandbox.scan_concurrency) {
+            r.err("SCAN_CONCURRENCY", "must be between 1 and 8");
+        }
+        if prod && sandbox.git_base_url != "https://github.com" {
+            r.err(
+                "SCAN_GIT_BASE_URL",
+                "must be https://github.com in production",
+            );
+        }
+        if !sandbox.git_base_url.starts_with("https://")
+            && !sandbox.git_base_url.starts_with("git://")
+            && !sandbox.git_base_url.starts_with("http://")
+        {
+            r.err(
+                "SCAN_GIT_BASE_URL",
+                "must be an http(s):// or git:// base URL",
+            );
+        }
+        if let Some(raw) = r.get("SSRF_DEV_ALLOW_CIDRS") {
+            if prod {
+                r.err("SSRF_DEV_ALLOW_CIDRS", "is forbidden in production");
+            } else {
+                for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                    match part.parse::<IpNet>() {
+                        Ok(n) if n.prefix_len() >= 16 => sandbox.ssrf_dev_allow.push(n),
+                        _ => r.err(
+                            "SSRF_DEV_ALLOW_CIDRS",
+                            "entries must be CIDRs no wider than /16",
+                        ),
+                    }
+                }
+            }
+        }
+        let valid_image = |s: &str| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-/:@".contains(c))
+        };
+        if !valid_image(&sandbox.scanner_image)
+            || !valid_image(&sandbox.auth_sim_image)
+            || !valid_image(&sandbox.vulndb_volume)
+        {
+            r.err(
+                "SCANNER_IMAGE",
+                "image and volume names may only contain [A-Za-z0-9._-/:@]",
+            );
+        }
         if !(10..=900).contains(&sandbox.scan_timeout_secs) {
             r.err("SCAN_TIMEOUT_SECS", "must be between 10 and 900");
         }
@@ -690,6 +762,32 @@ mod tests {
         assert!(errs.contains("ADMIN_ROUTE_PREFIX"));
         assert!(errs.contains("ALLOWED_ORIGINS"));
         assert!(!errs.contains("changeme"), "values must never be echoed");
+    }
+
+    #[test]
+    fn sandbox_dev_overrides_are_validated_and_refused_in_production() {
+        let mut m = base();
+        m.insert("SSRF_DEV_ALLOW_CIDRS".into(), "172.17.0.1/32".into());
+        m.insert("SCAN_GIT_BASE_URL".into(), "git://172.17.0.1:9418".into());
+        let cfg = Config::from_map(&m).expect("dev overrides load in development");
+        assert_eq!(cfg.sandbox.ssrf_dev_allow.len(), 1);
+        assert_eq!(cfg.sandbox.git_base_url, "git://172.17.0.1:9418");
+
+        m.insert("SSRF_DEV_ALLOW_CIDRS".into(), "10.0.0.0/8".into());
+        m.insert("SCAN_CONCURRENCY".into(), "64".into());
+        m.insert("SCANNER_IMAGE".into(), "img;rm -rf /".into());
+        let errs = Config::from_map(&m).unwrap_err().0.join("\n");
+        assert!(errs.contains("SSRF_DEV_ALLOW_CIDRS"));
+        assert!(errs.contains("SCAN_CONCURRENCY"));
+        assert!(errs.contains("SCANNER_IMAGE") || errs.contains("image"));
+
+        let mut p = base();
+        p.insert("APP_ENV".into(), "production".into());
+        p.insert("SSRF_DEV_ALLOW_CIDRS".into(), "172.17.0.1/32".into());
+        p.insert("SCAN_GIT_BASE_URL".into(), "git://172.17.0.1:9418".into());
+        let errs = Config::from_map(&p).unwrap_err().0.join("\n");
+        assert!(errs.contains("SSRF_DEV_ALLOW_CIDRS: is forbidden in production"));
+        assert!(errs.contains("SCAN_GIT_BASE_URL: must be https://github.com in production"));
     }
 
     #[test]

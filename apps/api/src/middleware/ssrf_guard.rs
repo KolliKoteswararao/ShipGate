@@ -113,8 +113,18 @@ pub fn is_forbidden_ip(ip: IpAddr) -> bool {
     }
 }
 
+fn allowed(ip: IpAddr, dev_allow: &[ipnet::IpNet]) -> bool {
+    dev_allow.iter().any(|n| n.contains(&ip))
+}
+
 /// Static checks that need no network access. Returns the parsed URL.
 pub fn validate_url_shape(raw: &str) -> Result<Url, SsrfError> {
+    validate_url_shape_with(raw, &[])
+}
+
+/// As [`validate_url_shape`], with an explicit development-only allowlist
+/// (`SSRF_DEV_ALLOW_CIDRS`, refused by config in production).
+pub fn validate_url_shape_with(raw: &str, dev_allow: &[ipnet::IpNet]) -> Result<Url, SsrfError> {
     if raw.len() > 2048 || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return Err(SsrfError::InvalidUrl);
     }
@@ -127,8 +137,12 @@ pub fn validate_url_shape(raw: &str) -> Result<Url, SsrfError> {
     }
     match url.host() {
         None => return Err(SsrfError::InvalidUrl),
-        Some(Host::Ipv4(v4)) if is_forbidden_ipv4(v4) => return Err(SsrfError::ForbiddenAddress),
-        Some(Host::Ipv6(v6)) if is_forbidden_ipv6(v6) => return Err(SsrfError::ForbiddenAddress),
+        Some(Host::Ipv4(v4)) if is_forbidden_ipv4(v4) && !allowed(v4.into(), dev_allow) => {
+            return Err(SsrfError::ForbiddenAddress)
+        }
+        Some(Host::Ipv6(v6)) if is_forbidden_ipv6(v6) && !allowed(v6.into(), dev_allow) => {
+            return Err(SsrfError::ForbiddenAddress)
+        }
         Some(Host::Domain(d)) => {
             let d = d.trim_end_matches('.').to_ascii_lowercase();
             if !d.contains('.') {
@@ -151,10 +165,20 @@ pub fn validate_url_shape(raw: &str) -> Result<Url, SsrfError> {
 
 /// Rejects the set if it is empty or *any* address is non-public.
 pub fn check_resolved(addrs: &[SocketAddr]) -> Result<(), SsrfError> {
+    check_resolved_with(addrs, &[])
+}
+
+pub fn check_resolved_with(
+    addrs: &[SocketAddr],
+    dev_allow: &[ipnet::IpNet],
+) -> Result<(), SsrfError> {
     if addrs.is_empty() {
         return Err(SsrfError::Unresolvable);
     }
-    if addrs.iter().any(|a| is_forbidden_ip(a.ip())) {
+    if addrs
+        .iter()
+        .any(|a| is_forbidden_ip(a.ip()) && !allowed(a.ip(), dev_allow))
+    {
         return Err(SsrfError::ForbiddenAddress);
     }
     Ok(())
@@ -162,7 +186,14 @@ pub fn check_resolved(addrs: &[SocketAddr]) -> Result<(), SsrfError> {
 
 /// Full validation including DNS resolution.
 pub async fn resolve_public_target(raw: &str) -> Result<PublicTarget, SsrfError> {
-    let url = validate_url_shape(raw)?;
+    resolve_public_target_with(raw, &[]).await
+}
+
+pub async fn resolve_public_target_with(
+    raw: &str,
+    dev_allow: &[ipnet::IpNet],
+) -> Result<PublicTarget, SsrfError> {
+    let url = validate_url_shape_with(raw, dev_allow)?;
     let host = url
         .host_str()
         .ok_or(SsrfError::InvalidUrl)?
@@ -177,7 +208,7 @@ pub async fn resolve_public_target(raw: &str) -> Result<PublicTarget, SsrfError>
     .map_err(|_| SsrfError::Unresolvable)?
     .map_err(|_| SsrfError::Unresolvable)?
     .collect();
-    check_resolved(&addrs)?;
+    check_resolved_with(&addrs, dev_allow)?;
     Ok(PublicTarget { url, host, addrs })
 }
 

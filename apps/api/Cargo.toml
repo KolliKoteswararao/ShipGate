@@ -20,21 +20,22 @@ argon2 = { version = "0.5", features = ["std"] }
 axum = { version = "0.8", features = ["macros"] }
 axum-extra = { version = "0.10", features = ["cookie"] }
 base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hkdf = "0.12"
 hmac = "0.12"
 ipnet = "2"
 jsonwebtoken = { version = "9", default-features = false }
 rand = "0.8"
-redis = { version = "0.32", default-features = false, features = ["tokio-comp", "connection-manager", "script"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+redis = { version = "0.32", default-features = false, features = ["tokio-comp", "connection-manager", "script", "streams"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "uuid", "time", "json"] }
 subtle = "2"
 thiserror = "2"
-time = "0.3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "process", "io-util", "sync"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["cors", "limit", "request-id", "trace", "catch-panic", "timeout", "util"] }
 tracing = "0.1"

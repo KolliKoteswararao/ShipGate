@@ -1,0 +1,79 @@
+id: shipgate-exposed-sensitive-files
+info:
+  name: ShipGate - exposed sensitive files
+  author: shipgate
+  severity: critical
+  description: Original ShipGate template. Detects secrets, VCS metadata and dumps served over HTTP. Matchers require file-specific content so SPA catch-all 200s are not reported.
+  tags: shipgate,exposure
+  metadata:
+    shipgate_check: exposed_files
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.env"
+      - "{{BaseURL}}/.env.production"
+      - "{{BaseURL}}/.env.local"
+    stop-at-first-match: false
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex:
+          - '(?m)^[A-Z][A-Z0-9_]{2,}\s*=\s*\S+'
+      - type: word
+        part: body
+        negative: true
+        words: ["<html", "<!doctype", "<!DOCTYPE"]
+    extractors:
+      - type: kval
+        name: path
+        kval: [path]
+  - method: GET
+    path:
+      - "{{BaseURL}}/.git/HEAD"
+    matchers:
+      - type: regex
+        part: body
+        regex: ['^ref: refs/heads/\S+\s*$', '^[0-9a-f]{40}\s*$']
+  - method: GET
+    path:
+      - "{{BaseURL}}/.git/config"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words: ["[core]"]
+      - type: word
+        part: body
+        words: ["repositoryformatversion"]
+  - method: GET
+    path:
+      - "{{BaseURL}}/.DS_Store"
+    matchers:
+      - type: binary
+        part: body
+        binary: ["0000000142756431"]
+  - method: GET
+    path:
+      - "{{BaseURL}}/backup.sql"
+      - "{{BaseURL}}/dump.sql"
+      - "{{BaseURL}}/database.sql"
+      - "{{BaseURL}}/db.sql"
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex: ['(?i)(CREATE TABLE|INSERT INTO|PostgreSQL database dump|MySQL dump)']
+  - method: GET
+    path:
+      - "{{BaseURL}}/phpinfo.php"
+      - "{{BaseURL}}/info.php"
+    matchers:
+      - type: word
+        part: body
+        words: ["PHP Version", "phpinfo()"]
+        condition: and

@@ -1,0 +1,14 @@
+//! The ShipGate scan engine: sandboxed scanners, live probes, the 19 checks,
+//! weighted scoring, the event stream and the background queue.
+
+pub mod checks;
+pub mod docker_sandbox;
+pub mod events;
+pub mod live;
+pub mod orchestrator;
+pub mod queue;
+pub mod registry;
+pub mod scanners;
+pub mod scoring;
+pub mod types;
+pub mod workspace;

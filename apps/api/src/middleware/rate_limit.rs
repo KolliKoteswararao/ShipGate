@@ -95,6 +95,27 @@ pub mod policies {
         window_secs: 60,
         key_by: KeyBy::UserOrIp,
     };
+    /// Authenticated scan creation and re-verification (each spawns sandboxes).
+    pub const SCAN_CREATE: Policy = Policy {
+        name: "scan_create",
+        limit: 20,
+        window_secs: 3600,
+        key_by: KeyBy::UserOrIp,
+    };
+    /// Reading scan results.
+    pub const SCAN_READ: Policy = Policy {
+        name: "scan_read",
+        limit: 120,
+        window_secs: 60,
+        key_by: KeyBy::UserOrIp,
+    };
+    /// Opening SSE streams (each holds a connection for up to 20 minutes).
+    pub const SCAN_STREAM: Policy = Policy {
+        name: "scan_stream",
+        limit: 30,
+        window_secs: 300,
+        key_by: KeyBy::UserOrIp,
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

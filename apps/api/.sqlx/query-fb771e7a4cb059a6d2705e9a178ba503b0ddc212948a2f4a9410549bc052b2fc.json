@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scans SET status = 'completed', score = $2, grade = $3, launch_blocked = $4,\n                  completed_at = now()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb771e7a4cb059a6d2705e9a178ba503b0ddc212948a2f4a9410549bc052b2fc"
+}

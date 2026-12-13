@@ -1,0 +1,17 @@
+# Config used when ShipGate scans a CUSTOMER repository (checks 1, 2 and 18).
+# Passed explicitly with --config so a scanned repo's own .gitleaks.toml can
+# never disable rules. Built-in gitleaks rules (MIT) plus vendor-dir noise
+# filters; the .git directory itself is never treated as a source file.
+title = "shipgate-customer-scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "VCS internals and vendored dependencies"
+paths = [
+  '''(^|/)\.git/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)vendor/''',
+  '''(^|/)target/''',
+]

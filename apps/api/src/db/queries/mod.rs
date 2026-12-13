@@ -2,5 +2,6 @@
 
 pub mod audit;
 pub mod orgs;
+pub mod scans;
 pub mod sessions;
 pub mod users;

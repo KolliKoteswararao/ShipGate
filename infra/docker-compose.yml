@@ -1,4 +1,7 @@
-# Local / staging stack: PostgreSQL 16, Valkey 7, Rust API, Next.js web.
+# Local / staging stack: PostgreSQL 16, Valkey 7, Rust API, scan worker, Next.js web.
+# Build the sandbox images first (from the repo root):
+#   docker build -f workers/scanner-runner/Dockerfile -t shipgate-scanner-runner:latest .
+#   docker build -f workers/auth-sim-worker/Dockerfile -t shipgate-auth-sim:latest .
 # Usage (from the repo root):  docker compose -f infra/docker-compose.yml --env-file .env up -d --build
 # Ports bind to 127.0.0.1 only. Production TLS termination (nginx) lands in Phase 6.
 name: shipgate
@@ -73,6 +76,34 @@ services:
     tmpfs: ["/tmp:size=16m,noexec,nosuid"]
     mem_limit: 128m
     pids_limit: 128
+
+  # Background scan worker. Pulls jobs from Valkey and launches every scanner
+  # in an ephemeral, capped sibling container through the host Docker daemon.
+  # The Docker socket is root-equivalent on the host: this service has no
+  # ports and runs only ShipGate's own binary. Phase 6 replaces direct socket
+  # access with a filtered socket proxy and a rootless/gVisor sandbox runtime.
+  worker:
+    build:
+      context: ../apps/api
+      target: worker
+    image: shipgate-worker:local
+    <<: *hardening
+    env_file: ../.env
+    environment:
+      SHIPGATE_MODE: worker
+      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD}@valkey:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:-999}"
+    read_only: true
+    tmpfs: ["/tmp:size=16m,noexec,nosuid"]
+    mem_limit: 256m
+    pids_limit: 256
 
   web:
     build:

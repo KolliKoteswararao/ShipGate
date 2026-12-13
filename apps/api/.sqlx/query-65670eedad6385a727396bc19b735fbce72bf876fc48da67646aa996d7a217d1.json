@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scans SET status = 'running', started_at = COALESCE(started_at, now()),\n                  error_code = NULL\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "65670eedad6385a727396bc19b735fbce72bf876fc48da67646aa996d7a217d1"
+}

@@ -1,0 +1,49 @@
+# ShipGate custom rules (original work, commercial-safe). Checks 1 and 2.
+rules:
+  - id: sg-client-env-secret-name
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A browser-exposed env variable ($VAR) is named like a server secret. Everything prefixed NEXT_PUBLIC_/VITE_/REACT_APP_ ships to every visitor.
+    metadata: { shipgate_check: api_keys, shipgate_severity: critical, confidence: high, remediation: "Move the value to a server-only variable and call the provider from a server route." }
+    patterns:
+      - pattern-either:
+          - pattern: process.env.$VAR
+          - pattern: import.meta.env.$VAR
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: ^(NEXT_PUBLIC_|VITE_|REACT_APP_|PUBLIC_).*(SECRET|SERVICE_ROLE|PRIVATE|PASSWORD|SK_|_SK|ADMIN_KEY|STRIPE_KEY|OPENAI|ANTHROPIC)
+  - id: sg-client-secret-literal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A live secret key literal is embedded in client-side code.
+    metadata: { shipgate_check: api_keys, shipgate_severity: critical, confidence: high, remediation: "Revoke the key, remove it from source, and proxy the call through a server route that reads it from the environment." }
+    patterns:
+      - pattern: '"$S"'
+      - metavariable-regex:
+          metavariable: $S
+          regex: ^(sk_live_[A-Za-z0-9]{16,}|rk_live_[A-Za-z0-9]{16,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]*c2VydmljZV9yb2xl[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+)$
+  - id: sg-server-secret-in-client-component
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A "use client" component reads a non-public env variable ($VAR); bundlers either inline it into the browser bundle or the code silently breaks.
+    metadata: { shipgate_check: env_vars, shipgate_severity: high, confidence: high, remediation: "Read server secrets only in server components, route handlers or server actions." }
+    patterns:
+      - pattern-inside: |
+          "use client";
+          ...
+      - pattern: process.env.$VAR
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: ^(?!NEXT_PUBLIC_)[A-Z0-9_]+$
+  - id: sg-unvalidated-env-access
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: process.env.$VAR is used with a hardcoded fallback; a missing production secret silently becomes a predictable value.
+    metadata: { shipgate_check: env_vars, shipgate_severity: medium, confidence: medium, remediation: "Validate required env vars once at startup (e.g. a Zod schema) and fail fast." }
+    patterns:
+      - pattern-either:
+          - pattern: process.env.$VAR || "$DEFAULT"
+          - pattern: process.env.$VAR ?? "$DEFAULT"
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: '.*(SECRET|KEY|TOKEN|PASSWORD)'

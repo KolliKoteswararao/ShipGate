@@ -1,0 +1,92 @@
+# Checks 6, 7 and 9.
+rules:
+  - id: sg-dangerously-set-inner-html
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: dangerouslySetInnerHTML renders raw HTML; any unsanitized value becomes stored or reflected XSS.
+    metadata: { shipgate_check: xss_protection, shipgate_severity: high, confidence: medium, remediation: "Render as JSX text, or sanitize with DOMPurify.sanitize() first." }
+    patterns:
+      - pattern: '<$EL dangerouslySetInnerHTML={{__html: $X}} />'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: DOMPurify.sanitize(...)}} />'
+  - id: sg-inner-html-assignment
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Assigning to innerHTML/outerHTML with dynamic data enables DOM XSS.
+    metadata: { shipgate_check: xss_protection, shipgate_severity: high, confidence: high, remediation: "Use textContent, or sanitize with DOMPurify." }
+    patterns:
+      - pattern-either:
+          - pattern: $E.innerHTML = $X
+          - pattern: $E.outerHTML = $X
+      - pattern-not: $E.innerHTML = "..."
+      - pattern-not: $E.innerHTML = DOMPurify.sanitize(...)
+  - id: sg-eval-dynamic
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval()/new Function()/document.write() executes or injects dynamic content.
+    metadata: { shipgate_check: xss_protection, shipgate_severity: high, confidence: high, remediation: "Remove dynamic code execution; parse data with JSON.parse." }
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: new Function(...)
+      - pattern: document.write($X)
+  - id: sg-express-body-without-validation
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A mutation handler uses req.body without schema validation (Zod, Joi, Valibot, express-validator).
+    metadata: { shipgate_check: form_sanitization, shipgate_severity: medium, confidence: medium, remediation: "Parse req.body with a strict schema (types, max lengths) before use." }
+    patterns:
+      - pattern-either:
+          - pattern-inside: $APP.$M($P, async ($REQ, $RES) => { ... })
+          - pattern-inside: $APP.$M($P, ($REQ, $RES) => { ... })
+          - pattern-inside: $APP.$M($P, function ($REQ, $RES) { ... })
+      - metavariable-regex:
+          metavariable: $M
+          regex: '^(post|put|patch)$'
+      - pattern: $REQ.body.$F
+      - pattern-not-inside: |
+          $V = $S.parse($REQ.body);
+          ...
+      - pattern-not-inside: |
+          $V = $S.safeParse($REQ.body);
+          ...
+      - pattern-not-inside: |
+          $V = await $S.validate($REQ.body);
+          ...
+  - id: sg-next-route-json-without-validation
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A Next.js route handler reads request.json() without validating it.
+    metadata: { shipgate_check: form_sanitization, shipgate_severity: medium, confidence: medium, remediation: "const body = Schema.parse(await request.json())." }
+    patterns:
+      - pattern-inside: |
+          export async function $M($REQ, ...) { ... }
+      - metavariable-regex:
+          metavariable: $M
+          regex: '^(POST|PUT|PATCH)$'
+      - pattern: const $B = await $REQ.json();
+      - pattern-not-inside: |
+          const $B = await $REQ.json();
+          ...
+          $S.parse($B);
+  - id: sg-mass-assignment
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The whole request body is spread into a database write (mass assignment); clients can set role, owner or price fields.
+    metadata: { shipgate_check: api_endpoints, shipgate_severity: high, confidence: high, remediation: "Copy only an explicit allowlist of fields from a validated body." }
+    pattern-either:
+      - pattern: $M.create({..., ...$REQ.body, ...})
+      - pattern: $M.update({..., ...$REQ.body, ...})
+      - pattern: $M.insert({..., ...$REQ.body, ...})
+      - pattern: $M.create($REQ.body)
+      - pattern: $M.findByIdAndUpdate($ID, $REQ.body, ...)
+  - id: sg-graphql-introspection-enabled
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: GraphQL introspection is explicitly enabled; the full schema is public in production.
+    metadata: { shipgate_check: api_endpoints, shipgate_severity: medium, confidence: high, remediation: "introspection: process.env.NODE_ENV !== 'production'." }
+    pattern: 'new ApolloServer({..., introspection: true, ...})'
+  - id: sg-express-json-no-limit
+    languages: [javascript, typescript]
+    severity: INFO
+    message: express.json() is used without an explicit body size limit.
+    metadata: { shipgate_check: api_endpoints, shipgate_severity: low, confidence: medium, remediation: "express.json({ limit: '100kb' })." }
+    pattern: express.json()

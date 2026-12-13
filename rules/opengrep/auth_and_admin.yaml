@@ -1,0 +1,77 @@
+# Checks 3 and 4.
+rules:
+  - id: sg-express-admin-route-no-auth
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Admin route $PATH is registered without any authentication middleware.
+    metadata: { shipgate_check: admin_routes, shipgate_severity: high, confidence: medium, remediation: "Add server-side auth + role middleware to every admin route and mount admin under a non-guessable, env-configured prefix." }
+    patterns:
+      - pattern-either:
+          - pattern: $APP.$METHOD("$PATH", async ($REQ, $RES) => { ... })
+          - pattern: $APP.$METHOD("$PATH", ($REQ, $RES) => { ... })
+          - pattern: $APP.$METHOD("$PATH", function ($REQ, $RES) { ... })
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(get|post|put|patch|delete|all|use)$'
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: '(^|/)(admin|internal|debug)(/|$)'
+  - id: sg-next-admin-page-client-guard-only
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Admin access is enforced only by a client-side redirect; the page and its data are still served to anyone.
+    metadata: { shipgate_check: admin_routes, shipgate_severity: high, confidence: medium, remediation: "Enforce the role check on the server (middleware, server component or route handler)." }
+    patterns:
+      - pattern-inside: |
+          "use client";
+          ...
+      - pattern-either:
+          - pattern-inside: if (!$U.isAdmin) { ... }
+          - pattern-inside: if ($U.role !== "admin") { ... }
+      - pattern-either:
+          - pattern: router.push(...)
+          - pattern: router.replace(...)
+          - pattern: redirect(...)
+  - id: sg-jwt-sign-no-expiry
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: jwt.sign() is called without expiresIn; stolen tokens stay valid forever.
+    metadata: { shipgate_check: authentication, shipgate_severity: high, confidence: high, remediation: "Issue short-lived access tokens (<= 15 min) plus rotating refresh tokens." }
+    patterns:
+      - pattern-either:
+          - pattern: jwt.sign($P, $K)
+          - pattern: $JWT.sign($P, $K)
+      - pattern-not: $X.sign($P, $K, $OPTS)
+      - metavariable-regex:
+          metavariable: $JWT
+          regex: '^(jwt|jsonwebtoken)$'
+  - id: sg-jwt-hardcoded-secret
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A JWT is signed with a hardcoded secret literal.
+    metadata: { shipgate_check: authentication, shipgate_severity: critical, confidence: high, remediation: "Load a 64+ character random secret from the environment and validate it at startup." }
+    pattern-either:
+      - pattern: jwt.sign($P, "...", ...)
+      - pattern: jwt.verify($T, "...", ...)
+  - id: sg-jwt-alg-none
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: JWT verification accepts the "none" algorithm.
+    metadata: { shipgate_check: authentication, shipgate_severity: critical, confidence: high, remediation: "Pin algorithms: ['HS256'] (or your asymmetric algorithm) and never allow 'none'." }
+    pattern: 'jwt.verify($T, $K, {..., algorithms: [..., "none", ...], ...})'
+  - id: sg-cookie-httponly-false
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: An auth cookie is set with httpOnly disabled, so any XSS can steal it.
+    metadata: { shipgate_check: authentication, shipgate_severity: high, confidence: high, remediation: "Set httpOnly: true, secure: true, sameSite: 'lax' on session cookies." }
+    pattern: '$RES.cookie($N, $V, {..., httpOnly: false, ...})'
+  - id: sg-token-in-localstorage
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: An auth token is stored in localStorage, readable by any injected script.
+    metadata: { shipgate_check: authentication, shipgate_severity: medium, confidence: high, remediation: "Keep session tokens in HttpOnly cookies set by the server." }
+    patterns:
+      - pattern: localStorage.setItem("$K", $V)
+      - metavariable-regex:
+          metavariable: $K
+          regex: '.*([Tt]oken|TOKEN|[Jj]wt|JWT|[Ss]ession|SESSION|[Aa]uth|AUTH)'

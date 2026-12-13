@@ -1,0 +1,106 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, org_id, project_id, target_url, target_repo, commit_sha, scan_mode, status,\n                  score, grade, launch_blocked, error_code, started_at, completed_at, created_at\n           FROM scans WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "org_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "project_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "target_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "target_repo",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "commit_sha",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "scan_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "score",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "grade",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "launch_blocked",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 11,
+        "name": "error_code",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "started_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "a91cdf134355c38f2ae18416437939b978b61252c772c36c27c84aa16d7fb131"
+}
