@@ -2,7 +2,7 @@
 
 Pre-launch security audits, live auth/database verification and verified Auto-Fix PRs for AI-built web apps.
 
-**Status: Phase 3 built, awaiting verification sign-off** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3: interactive frontend, dashboard, badge). Phases 4–6 follow the master spec. Check Phase 3 with `bash scripts/phase3-verify.sh` (see docs/PHASE3_VERIFICATION.md).
+**Status: Phase 3 verified** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3, verified: interactive frontend, dashboard, badge). Phases 4–6 follow the master spec. Re-check Phase 3 any time with `bash scripts/phase3-verify.sh` (see docs/PHASE3_VERIFICATION.md).
 
 ## Layout
 
