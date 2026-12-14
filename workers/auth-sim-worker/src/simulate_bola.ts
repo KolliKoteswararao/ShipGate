@@ -13,7 +13,9 @@
 //  5. Anonymous replay of the same GETs.
 //  6. Redacted proof: no tokens, cookies, emails or field values are emitted.
 import { chromium, type APIRequestContext, type Browser, type BrowserContext } from "playwright";
-import { createHash } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 
 interface Creds {
   email: string;
@@ -27,6 +29,13 @@ interface Input {
   supabase?: { url: string; anon_key: string };
   allow_mutation?: boolean;
   timeout_ms?: number;
+  /**
+   * Development/staging only: a private CA the target's certificate chains to.
+   * The API sends it only when SCAN_DEV_CA_FILE is set, which its config
+   * refuses in production. Trusted precisely (this one CA), never "ignore
+   * certificate errors".
+   */
+  dev_ca_pem?: string;
 }
 interface Finding {
   kind: "bola_cross_user" | "unauthenticated_resource" | "supabase_anon_read" | "bola_cross_user_write";
@@ -98,15 +107,27 @@ async function scopedContext(browser: Browser, base: URL, timeout: number): Prom
   return ctx;
 }
 
-async function login(browser: Browser, base: URL, loginPath: string, creds: Creds, timeout: number, out?: Output): Promise<BrowserContext> {
+async function login(browser: Browser, base: URL, loginPath: string, creds: Creds, timeout: number, out?: Output): Promise<{ ctx: BrowserContext; landing: string | null }> {
   const ctx = await scopedContext(browser, base, timeout);
   const page = await ctx.newPage();
   await page.goto(new URL(loginPath, base).toString(), { waitUntil: "domcontentloaded" });
+  // Single-page apps attach their submit handler only once their scripts have
+  // run; typing into the form before that submits nothing (or a native GET).
+  await page.waitForLoadState("networkidle", { timeout }).catch(() => undefined);
   await page.locator('input[type="email"], input[name="email"], input[name="username"], input[autocomplete="username"]').first().fill(creds.email);
   await page.locator('input[type="password"]').first().fill(creds.password);
   const submit = page.locator('button[type="submit"], input[type="submit"], button:has-text("Sign in"), button:has-text("Log in")').first();
   await Promise.all([page.waitForLoadState("networkidle").catch(() => undefined), submit.click()]);
   await page.waitForTimeout(500);
+  // Where the app sends a user after signing in (usually its dashboard): the
+  // pages there load the user's own data, which is what the replay needs.
+  let landing: string | null = null;
+  try {
+    const u = new URL(page.url());
+    if (u.origin === base.origin && u.pathname !== new URL(loginPath, base).pathname) landing = u.toString();
+  } catch {
+    landing = null;
+  }
   const cookies = await ctx.cookies(base.origin);
   if (out && out.session_cookies.length === 0) {
     out.session_cookies = cookies.slice(0, 10).map((c) => ({ name: c.name.slice(0, 64), http_only: c.httpOnly, secure: c.secure, same_site: c.sameSite }));
@@ -116,7 +137,7 @@ async function login(browser: Browser, base: URL, loginPath: string, creds: Cred
     if (storage.length === 0) throw new Error("login produced no session cookie or storage");
   }
   await page.close();
-  return ctx;
+  return { ctx, landing };
 }
 
 /** Same-origin GET JSON endpoints visible to `req` that expose an object id. */
@@ -130,7 +151,9 @@ async function discoverOwned(req: APIRequestContext, base: URL, extra: string[])
     const text = await res.text();
     const json = parseJson(text);
     const segs = p.split("/").filter(Boolean);
-    if (segs.length && ID_SEGMENT.test(segs[segs.length - 1] ?? "")) {
+    // An id anywhere in the path scopes the response to an object User A
+    // owns (/api/v1/orgs/<org-id>/projects): exactly what User B must not read.
+    if (segs.some((seg) => ID_SEGMENT.test(seg))) {
       owned.set(p, fingerprint(text));
       continue;
     }
@@ -179,8 +202,38 @@ async function supabaseProbe(input: Input, out: Output) {
   out.steps.push({ step: 2, name: "unauthenticated_supabase_probe", status: "ran", detail: `${tables.length} tables listed, ${exposed} readable with the anon key` });
 }
 
+const DEV_CA_FILE = "/tmp/sg-dev-ca.pem";
+
+/**
+ * Validates the staging CA and returns the base64 SHA-256 of its public key,
+ * the form Chromium's --ignore-certificate-errors-spki-list expects. That flag
+ * only accepts a chain containing this exact key (the staging edge sends its
+ * leaf plus this CA); every other certificate error still fails.
+ */
+function devCaSpki(pem: string): string {
+  const cert = new X509Certificate(pem);
+  if (!cert.ca) throw new Error("dev CA is not a CA certificate");
+  const der = cert.publicKey.export({ type: "spki", format: "der" });
+  return createHash("sha256").update(der).digest("base64");
+}
+
 async function main() {
-  const input = JSON.parse(await readStdin()) as Input;
+  const raw = await readStdin();
+  const input = JSON.parse(raw) as Input;
+  // Node's own TLS (the replay requests) reads extra roots only at start-up:
+  // re-run this script once with NODE_EXTRA_CA_CERTS pointing at the dev CA.
+  if (input.dev_ca_pem && process.env.NODE_EXTRA_CA_CERTS !== DEV_CA_FILE) {
+    devCaSpki(input.dev_ca_pem);
+    writeFileSync(DEV_CA_FILE, input.dev_ca_pem, { mode: 0o600 });
+    const r = spawnSync(process.execPath, [process.argv[1] ?? "/app/dist/simulate_bola.js"], {
+      input: raw,
+      stdio: ["pipe", "inherit", "inherit"],
+      env: { ...process.env, NODE_EXTRA_CA_CERTS: DEV_CA_FILE },
+    });
+    process.exit(r.status ?? 1);
+  }
+  const chromiumArgs = ["--disable-dev-shm-usage", "--no-first-run"];
+  if (input.dev_ca_pem) chromiumArgs.push(`--ignore-certificate-errors-spki-list=${devCaSpki(input.dev_ca_pem)}`);
   const out: Output = { ok: true, steps: [], findings: [], resources_tested: 0, session_cookies: [] };
   const base = new URL(input.target_url);
   const timeout = Math.min(input.timeout_ms ?? 20000, 60000);
@@ -193,22 +246,24 @@ async function main() {
       out.steps.push({ step: n, name, status: "skipped", detail: "no staging test credentials configured" });
     }
   } else {
-    const browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--no-first-run"] });
+    const browser = await chromium.launch({ args: chromiumArgs });
     try {
       const loginPath = input.login_path ?? "/login";
-      const ctxA = await login(browser, base, loginPath, input.user_a, timeout, out);
+      const { ctx: ctxA, landing } = await login(browser, base, loginPath, input.user_a, timeout, out);
       const seen: string[] = [];
       const pageA = await ctxA.newPage();
       pageA.on("response", (r) => {
         const u = new URL(r.url());
         if (u.origin === base.origin && r.request().method() === "GET" && /json/.test(r.headers()["content-type"] ?? "")) seen.push(u.pathname);
       });
-      await pageA.goto(base.toString(), { waitUntil: "networkidle" }).catch(() => undefined);
+      for (const url of [base.toString(), ...(landing ? [landing] : [])]) {
+        await pageA.goto(url, { waitUntil: "networkidle" }).catch(() => undefined);
+      }
       const owned = await discoverOwned(ctxA.request, base, seen);
       out.resources_tested = owned.size;
       out.steps.push({ step: 3, name: "user_a_context", status: "ran", detail: `discovered ${owned.size} resource(s) owned by User A` });
 
-      const ctxB = await login(browser, base, loginPath, input.user_b, timeout);
+      const { ctx: ctxB } = await login(browser, base, loginPath, input.user_b, timeout);
       let crossHits = 0;
       for (const [path, fpA] of owned) {
         const r = await ctxB.request.get(new URL(path, base).toString(), { failOnStatusCode: false, maxRedirects: 0 });

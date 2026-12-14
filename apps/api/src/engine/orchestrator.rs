@@ -355,6 +355,15 @@ impl ScanCtx {
                     input["user_b"] = serde_json::json!({ "email": a.user_b.email, "password": a.user_b.password });
                     input["allow_mutation"] = serde_json::json!(a.allow_mutation);
                 }
+                // Development/staging only (config refuses SCAN_DEV_CA_FILE in
+                // production): the browser must trust the same private CA the
+                // live checks trust, or every staging login fails on TLS.
+                if let Some(path) = &self.sandbox.dev_ca_file {
+                    let pem = tokio::fs::read_to_string(path)
+                        .await
+                        .map_err(|_| "development CA file is unreadable".to_string())?;
+                    input["dev_ca_pem"] = serde_json::json!(pem);
+                }
                 let _p = self.docker.acquire().await;
                 scanners::auth_sim(&self.sandbox, &input, &live.target.host, ip)
                     .await

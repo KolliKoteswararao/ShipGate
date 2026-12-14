@@ -91,7 +91,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
           <span className="h-px flex-1 bg-line" /> or with email <span className="h-px flex-1 bg-line" />
         </div>
 
-        <form onSubmit={submit} noValidate className="space-y-4">
+        <form method="post" onSubmit={submit} noValidate className="space-y-4">
           {mode === "signup" && (
             <div>
               <label htmlFor={ids.name} className="mb-1.5 block text-sm font-medium">

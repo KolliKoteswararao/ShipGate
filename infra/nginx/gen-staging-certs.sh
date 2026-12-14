@@ -27,6 +27,9 @@ printf 'subjectAltName=DNS:staging.shipgate.test,DNS:localhost\nbasicConstraints
 openssl x509 -req -in "$tmp/server.csr" -CA "$tmp/ca.crt" -CAkey "$tmp/ca.key" -CAcreateserial \
   -days 397 -extfile "$tmp/ext" -out "$tmp/fullchain.pem" 2>/dev/null
 install -m 0644 "$tmp/ca.crt" "$D/ca.crt"
+# The chain also carries the test CA: the auth simulation's browser trusts
+# exactly this CA's key (Chromium --ignore-certificate-errors-spki-list).
+cat "$tmp/ca.crt" >>"$tmp/fullchain.pem"
 install -m 0644 "$tmp/fullchain.pem" "$D/fullchain.pem"
 # nginx-unprivileged runs as uid/gid 101.
 install -m 0600 -o 101 -g 101 "$tmp/privkey.pem" "$D/privkey.pem"
