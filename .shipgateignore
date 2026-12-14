@@ -12,5 +12,4 @@ exclude rules/opengrep/**
 # print nothing. Re-check whenever sqlx features change. An accept covers every
 # alias of the advisory (RUSTSEC, GHSA, CVE).
 accept RUSTSEC-2023-0071 rsa (Marvin timing attack) is only in Cargo.lock via sqlx-mysql, which is not enabled and never compiled
-accept GHSA-9c48-w39g-hm26 rsa (panic on a prime equal to 1, CVE-2026-21895) is only in Cargo.lock via sqlx-mysql, which is not enabled and never compiled
 accept RUSTSEC-2026-0459 libsqlite3-sys (bundled SQLite CVE-2026-119375) is only in Cargo.lock via sqlx-sqlite, which is not enabled and never compiled
