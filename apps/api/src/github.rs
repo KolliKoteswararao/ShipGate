@@ -214,11 +214,36 @@ impl GitHub {
         installation_id: i64,
         repo: &str,
     ) -> Result<Secret, GhError> {
+        self.scoped_token(
+            installation_id,
+            repo,
+            json!({ "contents": "write", "pull_requests": "write" }),
+        )
+        .await
+    }
+
+    /// A one-hour token for the CI Ship-Gate: read the code, write check runs
+    /// and the PR summary comment. Never contents:write.
+    pub async fn gate_token(&self, installation_id: i64, repo: &str) -> Result<Secret, GhError> {
+        self.scoped_token(
+            installation_id,
+            repo,
+            json!({ "contents": "read", "checks": "write", "pull_requests": "write" }),
+        )
+        .await
+    }
+
+    async fn scoped_token(
+        &self,
+        installation_id: i64,
+        repo: &str,
+        permissions: Value,
+    ) -> Result<Secret, GhError> {
         let name = repo.split('/').nth(1).ok_or(GhError::NoAccess)?;
         let jwt = self.app_jwt()?;
         let body = json!({
             "repositories": [name],
-            "permissions": { "contents": "write", "pull_requests": "write" }
+            "permissions": permissions
         });
         let (st, v) = self
             .call(
@@ -448,6 +473,125 @@ impl GitHub {
         }
         Err(GhError::Rejected(422))
     }
+}
+
+/// Check-run text that GitHub renders on the PR's Checks tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckOutput {
+    pub title: String,
+    pub summary: String,
+}
+
+/// Marks our PR comment so re-runs edit it instead of adding new ones.
+pub const GATE_COMMENT_MARKER: &str = "<!-- shipgate-ship-gate -->";
+
+impl GitHub {
+    /// Starts an in-progress check run on `head_sha`; returns its id.
+    pub async fn create_check_run(
+        &self,
+        token: &str,
+        repo: &str,
+        head_sha: &str,
+        details_url: &str,
+        external_id: &str,
+    ) -> Result<i64, GhError> {
+        let body = json!({
+            "name": "ShipGate Ship-Gate",
+            "head_sha": head_sha,
+            "status": "in_progress",
+            "details_url": details_url,
+            "external_id": external_id,
+            "started_at": now_rfc3339(),
+        });
+        let (st, v) = self
+            .call(
+                Method::POST,
+                &format!("/repos/{repo}/check-runs"),
+                token,
+                Some(&body),
+            )
+            .await?;
+        if !st.is_success() {
+            return Err(status_err(st));
+        }
+        v["id"].as_i64().ok_or(GhError::Rejected(st.as_u16()))
+    }
+
+    /// Completes a check run. `conclusion`: success, failure or neutral.
+    pub async fn complete_check_run(
+        &self,
+        token: &str,
+        repo: &str,
+        id: i64,
+        conclusion: &str,
+        output: &CheckOutput,
+    ) -> Result<(), GhError> {
+        let body = json!({
+            "status": "completed",
+            "conclusion": conclusion,
+            "completed_at": now_rfc3339(),
+            "output": { "title": output.title, "summary": output.summary },
+        });
+        let (st, _) = self
+            .call(
+                Method::PATCH,
+                &format!("/repos/{repo}/check-runs/{id}"),
+                token,
+                Some(&body),
+            )
+            .await?;
+        if st.is_success() {
+            Ok(())
+        } else {
+            Err(status_err(st))
+        }
+    }
+
+    /// Creates or updates ShipGate's single summary comment on a PR.
+    pub async fn upsert_pr_comment(
+        &self,
+        token: &str,
+        repo: &str,
+        pr: u32,
+        body: &str,
+    ) -> Result<(), GhError> {
+        let text = format!("{GATE_COMMENT_MARKER}\n{body}");
+        let (st, v) = self
+            .call(
+                Method::GET,
+                &format!("/repos/{repo}/issues/{pr}/comments?per_page=100"),
+                token,
+                None,
+            )
+            .await?;
+        if !st.is_success() {
+            return Err(status_err(st));
+        }
+        let existing = v.as_array().into_iter().flatten().find(|c| {
+            c["performed_via_github_app"].is_object()
+                && c["body"]
+                    .as_str()
+                    .is_some_and(|b| b.starts_with(GATE_COMMENT_MARKER))
+        });
+        let (method, path) = match existing.and_then(|c| c["id"].as_i64()) {
+            Some(id) => (Method::PATCH, format!("/repos/{repo}/issues/comments/{id}")),
+            None => (Method::POST, format!("/repos/{repo}/issues/{pr}/comments")),
+        };
+        let (st, _) = self
+            .call(method, &path, token, Some(&json!({ "body": text })))
+            .await?;
+        if st.is_success() {
+            Ok(())
+        } else {
+            Err(status_err(st))
+        }
+    }
+}
+
+fn now_rfc3339() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
 }
 
 fn status_err(st: StatusCode) -> GhError {

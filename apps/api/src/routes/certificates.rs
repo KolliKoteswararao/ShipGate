@@ -17,7 +17,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::certificate::{self, Payload, Render};
-use crate::db::queries::{audit, certificates as q, scans};
+use crate::db::queries::{audit, billing, certificates as q, scans};
 use crate::db::tenant_tx;
 use crate::error::AppError;
 use crate::middleware::auth::AuthUser;
@@ -57,7 +57,10 @@ pub async fn certificate_pdf(
                 Some(p) => q::project_name(c, p).await?,
                 None => None,
             };
-            let branding = q::branding(c, org).await?.ok_or(AppError::NotFound)?;
+            let mut branding = q::branding(c, org).await?.ok_or(AppError::NotFound)?;
+            // White-label follows a live Agency subscription, not the cached
+            // column, so a lapsed plan stops branding immediately.
+            branding.plan_tier = billing::effective_tier(c, org).await?;
             let issuer = agency_brand(&branding).unwrap_or_else(|| "ShipGate".into());
             let (checks, n) = certificate::summarize(&verdicts);
             let payload = Payload {

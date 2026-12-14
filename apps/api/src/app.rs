@@ -19,7 +19,9 @@ use crate::middleware::rate_limit::{enforce, policies, Policy};
 use crate::middleware::{
     auth::csrf_origin_guard, rbac::admin_guard, security_headers::security_headers,
 };
-use crate::routes::{admin, auth, badge, certificates, findings, health, orgs, projects, scans};
+use crate::routes::{
+    admin, auth, badge, billing, certificates, findings, health, orgs, projects, scans,
+};
 use crate::state::AppState;
 
 pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -108,9 +110,21 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/{org_id}/branding",
             put(orgs::put_branding).layer(rl(policies::SETTINGS)),
+        )
+        .route(
+            "/{org_id}/billing",
+            get(billing::status).layer(rl(policies::DASHBOARD_READ)),
+        )
+        .route(
+            "/{org_id}/projects/{id}/ci-gate",
+            put(billing::set_ci_gate).layer(rl(policies::SETTINGS)),
         );
 
     let api_v1 = Router::new()
+        .route(
+            "/billing/checkout",
+            post(billing::checkout).layer(rl(policies::BILLING)),
+        )
         .nest("/auth", auth_routes)
         .nest("/scans", scan_routes)
         .nest("/orgs", org_routes)
@@ -125,6 +139,16 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/me", get(auth::me))
         .layer(from_fn_with_state(state.clone(), csrf_origin_guard));
+
+    // Provider webhooks are server-to-server: no cookies, no Origin header, so
+    // they sit outside the CSRF guard. Each handler verifies an HMAC signature
+    // over the raw body before reading anything from it.
+    let webhook_routes = Router::new()
+        .route("/stripe", post(billing::stripe_webhook))
+        .route("/razorpay", post(billing::razorpay_webhook))
+        .route("/github", post(billing::github_webhook))
+        .layer(rl(policies::WEBHOOK));
+    let api_v1 = api_v1.nest("/webhooks", webhook_routes);
 
     let admin_routes = Router::new()
         .route("/metrics", get(admin::metrics))

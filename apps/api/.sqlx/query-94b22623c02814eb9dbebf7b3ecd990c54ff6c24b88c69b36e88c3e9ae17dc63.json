@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects\n           SET ci_gate_enabled = $3,\n               ci_gate_enabled_by = CASE WHEN $3 THEN $4::uuid ELSE NULL END\n           WHERE id = $1 AND org_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "94b22623c02814eb9dbebf7b3ecd990c54ff6c24b88c69b36e88c3e9ae17dc63"
+}

@@ -85,6 +85,8 @@ pub struct ScanCtx {
     /// Installation token for a project linked to the GitHub App (private
     /// repositories); `None` clones anonymously.
     repo_token: Option<crate::config::Secret>,
+    /// A fixed commit to scan (CI Ship-Gate); `None` scans the default branch.
+    checkout: Option<workspace::Checkout>,
     docker: Semaphore,
     workspace: OnceCell<Artifact<Workspace>>,
     live: OnceCell<Result<Option<Arc<Live>>, String>>,
@@ -109,6 +111,7 @@ pub struct ScanParams {
     pub target_url: Option<String>,
     pub auth: Option<AuthSimConfig>,
     pub repo_token: Option<crate::config::Secret>,
+    pub checkout: Option<workspace::Checkout>,
 }
 
 impl ScanCtx {
@@ -125,6 +128,7 @@ impl ScanCtx {
             target_url: p.target_url,
             auth: p.auth,
             repo_token: p.repo_token,
+            checkout: p.checkout,
             docker: Semaphore::new(DOCKER_PER_SCAN),
             workspace: OnceCell::new(),
             live: OnceCell::new(),
@@ -171,10 +175,16 @@ impl ScanCtx {
                     },
                     None => workspace::CloneSource::public(&self.sandbox),
                 };
-                workspace::prepare(&self.sandbox, self.scan_id, &repo, source)
-                    .await
-                    .map(Arc::new)
-                    .map_err(|e| e.code().to_string())
+                workspace::prepare(
+                    &self.sandbox,
+                    self.scan_id,
+                    &repo,
+                    source,
+                    self.checkout.as_ref(),
+                )
+                .await
+                .map(Arc::new)
+                .map_err(|e| e.code().to_string())
             })
             .await
             .clone()

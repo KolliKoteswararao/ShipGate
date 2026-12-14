@@ -54,6 +54,9 @@ pub enum AppError {
     NotFound,
     #[error("conflict: {0}")]
     Conflict(&'static str),
+    /// The org's plan does not include this feature (HTTP 402).
+    #[error("payment required: {0}")]
+    PaymentRequired(&'static str),
     #[error("payload too large")]
     PayloadTooLarge,
     #[error("rate limited")]
@@ -85,6 +88,7 @@ impl AppError {
             AppError::Forbidden => StatusCode::FORBIDDEN,
             AppError::NotFound => StatusCode::NOT_FOUND,
             AppError::Conflict(_) => StatusCode::CONFLICT,
+            AppError::PaymentRequired(_) => StatusCode::PAYMENT_REQUIRED,
             AppError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             AppError::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             AppError::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
@@ -110,7 +114,9 @@ impl IntoResponse for AppError {
                 json!({ "error": "Validation failed", "fields": fields, "request_id": request_id })
             }
             AppError::BadRequest(msg) => json!({ "error": msg, "request_id": request_id }),
-            AppError::Conflict(msg) => json!({ "error": msg, "request_id": request_id }),
+            AppError::Conflict(msg) | AppError::PaymentRequired(msg) => {
+                json!({ "error": msg, "request_id": request_id })
+            }
             AppError::UnsupportedMediaType => {
                 json!({ "error": "Content-Type must be application/json", "request_id": request_id })
             }

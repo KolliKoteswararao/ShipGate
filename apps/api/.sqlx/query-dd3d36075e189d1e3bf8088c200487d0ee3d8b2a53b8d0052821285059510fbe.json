@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO webhook_events (provider, event_id, payload_hash)\n           VALUES ($1, $2, $3)\n           ON CONFLICT (event_id) DO NOTHING\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dd3d36075e189d1e3bf8088c200487d0ee3d8b2a53b8d0052821285059510fbe"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO entitlements (org_id, kind, provider, provider_ref, active, valid_until)\n                 VALUES ($1, 'agency_sub', 'stripe', 'sub_forged0001', true, now() + interval '1 year')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c95e2533caf095bcc6127aa5c6447259d5be12c031d37e96e4777781114cee67"
+}
