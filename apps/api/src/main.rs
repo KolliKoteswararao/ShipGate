@@ -72,6 +72,16 @@ async fn run() -> anyhow::Result<()> {
     let cfg = Config::from_env().map_err(|e| anyhow::anyhow!("{e}"))?;
     let mode = mode()?;
     tracing::info!(env = ?cfg.app_env, ?mode, github_oauth = cfg.github_oauth.is_some(), "configuration loaded");
+    if let Some(path) = &cfg.sandbox.dev_ca_file {
+        let pem = std::fs::read(path)
+            .map_err(|e| anyhow::anyhow!("SCAN_DEV_CA_FILE: cannot read {path}: {e}"))?;
+        let n = shipgate_api::middleware::ssrf_guard::install_dev_roots(&pem)
+            .map_err(|e| anyhow::anyhow!("SCAN_DEV_CA_FILE: {e}"))?;
+        tracing::warn!(
+            certificates = n,
+            "development CA trusted for live scans (never in production)"
+        );
+    }
 
     // One-shot maintenance command: refresh the offline vulnerability DBs.
     if std::env::args().nth(1).as_deref() == Some("refresh-vulndb") {

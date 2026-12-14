@@ -15,12 +15,15 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
     let key = CheckKey::RateLimiting;
     let mut r = CheckResult::default();
     let mut src = Sources::default();
+    // The dependency heuristic only guesses. A live burst that gets a 429 is
+    // proof that a limiter exists (hand-written or not), so it overrides it.
+    let mut no_library_warn = None;
 
     if ctx.has_repo() {
         if let Ok(ws) = ctx.workspace().await {
             src.ran("inventory");
             if ws.inventory.rate_limit_libraries.is_empty() && !ws.inventory.manifests.is_empty() {
-                r.findings.push(
+                no_library_warn = Some(
                     FindingDraft::warn(key, Severity::Medium, "No rate-limiting library found in dependencies")
                         .impact("Without rate limits, bots can brute-force passwords, scrape data or run up your AI/API bill.")
                         .fix("Add a limiter (express-rate-limit, @upstash/ratelimit, rate-limiter-flexible, slowapi…) on login, signup and expensive endpoints.")
@@ -78,6 +81,13 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
                 ),
             )
             .await;
+            if limited_at.is_some() && no_library_warn.take().is_some() {
+                ctx.log(
+                    key,
+                    "live burst was rate limited, so the missing-library warning does not apply",
+                )
+                .await;
+            }
             if limited_at.is_none() && statuses.len() == BURST {
                 let sev = if path.contains("login") {
                     Severity::High
@@ -93,6 +103,7 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
             }
         }
     }
+    r.findings.extend(no_library_warn);
     src.finish(r, "no repository or live URL to inspect")
 }
 

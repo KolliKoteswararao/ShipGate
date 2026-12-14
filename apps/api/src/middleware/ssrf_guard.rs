@@ -214,9 +214,29 @@ pub async fn resolve_public_target_with(
 
 /// An HTTP client that can only reach the vetted addresses of `target`:
 /// DNS pinned, no redirects, no proxies, tight timeouts.
+/// Development only (`SCAN_DEV_CA_FILE`, refused by config in production):
+/// extra root certificates the live scanner trusts, so a local staging stack
+/// behind a private CA can be scanned over real HTTPS.
+static DEV_ROOTS: std::sync::OnceLock<Vec<reqwest::Certificate>> = std::sync::OnceLock::new();
+
+/// Installs the development CA bundle once at startup. Fails on unreadable or
+/// non-certificate input so a typo never silently disables the setting.
+pub fn install_dev_roots(pem: &[u8]) -> anyhow::Result<usize> {
+    let certs = reqwest::Certificate::from_pem_bundle(pem)?;
+    anyhow::ensure!(!certs.is_empty(), "no certificates found");
+    let n = certs.len();
+    DEV_ROOTS
+        .set(certs)
+        .map_err(|_| anyhow::anyhow!("development CA already installed"))?;
+    Ok(n)
+}
+
 pub fn pinned_client(target: &PublicTarget) -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .resolve_to_addrs(&target.host, &target.addrs)
+    let mut b = reqwest::Client::builder();
+    for c in DEV_ROOTS.get().into_iter().flatten() {
+        b = b.add_root_certificate(c.clone());
+    }
+    b.resolve_to_addrs(&target.host, &target.addrs)
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .connect_timeout(Duration::from_secs(5))

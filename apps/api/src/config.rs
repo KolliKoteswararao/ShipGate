@@ -97,6 +97,13 @@ pub struct SandboxConfig {
     /// Development only: private networks the SSRF guard may reach (for local
     /// vulnerable fixtures). Rejected at startup in production.
     pub ssrf_dev_allow: Vec<IpNet>,
+    /// OCI runtime for scan sandboxes (`SANDBOX_RUNTIME`, e.g. `runsc` for
+    /// gVisor). `None` uses the Docker daemon's default runtime.
+    pub runtime: Option<String>,
+    /// Development only: a PEM CA file the live scanner also trusts, so a
+    /// local staging stack with a private certificate can be scanned over
+    /// HTTPS (`SCAN_DEV_CA_FILE`). Rejected at startup in production.
+    pub dev_ca_file: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -648,8 +655,26 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             ssrf_dev_allow: Vec::new(),
+            runtime: r.get("SANDBOX_RUNTIME").map(str::to_string),
+            dev_ca_file: r.get("SCAN_DEV_CA_FILE").map(str::to_string),
         };
         let mut sandbox = sandbox;
+        if let Some(rt) = &sandbox.runtime {
+            let ok = !rt.is_empty()
+                && rt.len() <= 32
+                && rt
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+            if !ok {
+                r.err(
+                    "SANDBOX_RUNTIME",
+                    "must be a runtime name such as runsc or runc",
+                );
+            }
+        }
+        if sandbox.dev_ca_file.is_some() && prod {
+            r.err("SCAN_DEV_CA_FILE", "is forbidden in production");
+        }
         if !(1..=8).contains(&sandbox.scan_concurrency) {
             r.err("SCAN_CONCURRENCY", "must be between 1 and 8");
         }
@@ -820,11 +845,17 @@ mod tests {
         let cfg = Config::from_map(&m).expect("dev overrides load in development");
         assert_eq!(cfg.sandbox.ssrf_dev_allow.len(), 1);
         assert_eq!(cfg.sandbox.git_base_url, "git://172.17.0.1:9418");
+        let mut g = m.clone();
+        g.insert("SANDBOX_RUNTIME".into(), "runsc".into());
+        let cfg = Config::from_map(&g).expect("gVisor runtime is accepted");
+        assert_eq!(cfg.sandbox.runtime.as_deref(), Some("runsc"));
 
         m.insert("SSRF_DEV_ALLOW_CIDRS".into(), "10.0.0.0/8".into());
         m.insert("SCAN_CONCURRENCY".into(), "64".into());
         m.insert("SCANNER_IMAGE".into(), "img;rm -rf /".into());
+        m.insert("SANDBOX_RUNTIME".into(), "runsc --privileged".into());
         let errs = Config::from_map(&m).unwrap_err().0.join("\n");
+        assert!(errs.contains("SANDBOX_RUNTIME"));
         assert!(errs.contains("SSRF_DEV_ALLOW_CIDRS"));
         assert!(errs.contains("SCAN_CONCURRENCY"));
         assert!(errs.contains("SCANNER_IMAGE") || errs.contains("image"));
@@ -833,7 +864,9 @@ mod tests {
         p.insert("APP_ENV".into(), "production".into());
         p.insert("SSRF_DEV_ALLOW_CIDRS".into(), "172.17.0.1/32".into());
         p.insert("SCAN_GIT_BASE_URL".into(), "git://172.17.0.1:9418".into());
+        p.insert("SCAN_DEV_CA_FILE".into(), "/certs/edge-ca.crt".into());
         let errs = Config::from_map(&p).unwrap_err().0.join("\n");
+        assert!(errs.contains("SCAN_DEV_CA_FILE: is forbidden in production"));
         assert!(errs.contains("SSRF_DEV_ALLOW_CIDRS: is forbidden in production"));
         assert!(errs.contains("SCAN_GIT_BASE_URL: must be https://github.com in production"));
     }
