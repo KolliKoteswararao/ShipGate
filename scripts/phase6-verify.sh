@@ -38,11 +38,12 @@ docker info >/dev/null 2>&1 || die "Docker is not running. Open Docker Desktop, 
 echo "    The first run downloads and compiles the Rust crates (5-10 minutes). Later runs reuse them."
 docker run --rm \
   -v "$ROOT/apps/api:/src:ro" \
+  -v "$ROOT/rules:/work/rules:ro" \
   -v shipgate-test-cargo:/usr/local/cargo/registry \
   -v shipgate-test-target:/work/target \
   -e SQLX_OFFLINE=true -e CARGO_TERM_COLOR=never -e CARGO_TARGET_DIR=/work/target \
   rust:1.97-slim-bookworm sh -ec '
-    mkdir -p /work/src && cd /src && tar --exclude=./target -cf - . | tar -C /work/src -xf - && cd /work/src
+    mkdir -p /work/apps/api && cd /src && tar --exclude=./target -cf - . | tar -C /work/apps/api -xf - && cd /work/apps/api
     cargo test --locked -q --lib 2>&1 | grep -E "^test result|FAILED|panicked"
   ' | tee "$WORK/cargo.log"
 grep -q FAILED "$WORK/cargo.log" && die "a Rust test failed (output above)"
