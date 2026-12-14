@@ -37,8 +37,8 @@ services:
       - acme:/var/www/acme:ro
     depends_on:
       edge-certs: { condition: service_completed_successfully }
-      api: { condition: service_started }
-      web: { condition: service_started }
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
     ports:
       - "${EDGE_BIND:-127.0.0.1}:8443:8443"
       - "${EDGE_BIND:-127.0.0.1}:8088:8080"

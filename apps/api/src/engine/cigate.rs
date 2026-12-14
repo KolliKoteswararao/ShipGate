@@ -84,6 +84,9 @@ pub async fn spawn(deps: WorkerDeps, frontend_url: url::Url) -> anyhow::Result<(
                 }
             };
             loop {
+                if super::lifecycle::draining() {
+                    super::lifecycle::park().await;
+                }
                 let popped: redis::RedisResult<Option<String>> = redis::cmd("BLMOVE")
                     .arg(GATE_QUEUE_KEY)
                     .arg(&pkey)
@@ -100,6 +103,7 @@ pub async fn spawn(deps: WorkerDeps, frontend_url: url::Url) -> anyhow::Result<(
                         break;
                     }
                 };
+                let _running = super::lifecycle::InFlight::start();
                 match serde_json::from_str::<GateJob>(&raw) {
                     Ok(job) => process(&deps, &frontend_url, job).await,
                     Err(_) => tracing::error!("dropping malformed gate job"),

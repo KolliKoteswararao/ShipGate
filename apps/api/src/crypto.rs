@@ -9,7 +9,10 @@
 //! Stored layout (the `bytea` column):
 //! `version(1) || dek_nonce(12) || wrapped_dek(32+16) || payload_ciphertext+tag`
 //! and the separate `nonce` column holds the 12-byte payload nonce.
-//! Rotating the master key only requires re-wrapping DEKs, never payloads.
+//! Rotating the master key only requires re-wrapping DEKs, never payloads:
+//! old master keys stay usable for *decryption only* (`with_previous`), new
+//! records are always sealed under the current key, and `rewrap` moves one
+//! record's DEK to the current key without touching its payload.
 
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -42,12 +45,77 @@ pub struct Sealed {
 
 pub struct EnvelopeCipher {
     kek: Aes256Gcm,
+    /// Retired master keys (ENCRYPTION_MASTER_KEY_PREVIOUS): unwrap only.
+    previous: Vec<Aes256Gcm>,
 }
 
 impl EnvelopeCipher {
     pub fn new(master_key: &[u8; 32]) -> Result<Self, CryptoError> {
         let kek = Aes256Gcm::new_from_slice(master_key).map_err(|_| CryptoError::InvalidKey)?;
-        Ok(Self { kek })
+        Ok(Self {
+            kek,
+            previous: Vec::new(),
+        })
+    }
+
+    /// Also accepts records whose data key was wrapped under a retired key.
+    pub fn with_previous(mut self, keys: &[[u8; 32]]) -> Result<Self, CryptoError> {
+        for k in keys {
+            self.previous
+                .push(Aes256Gcm::new_from_slice(k).map_err(|_| CryptoError::InvalidKey)?);
+        }
+        Ok(self)
+    }
+
+    /// Unwraps the record's DEK. Returns it and whether a retired key was needed.
+    fn unwrap_dek(&self, ciphertext: &[u8], aad: &[u8]) -> Result<(Vec<u8>, bool), CryptoError> {
+        if ciphertext.len() < HEADER_LEN + 16 || ciphertext[0] != VERSION {
+            return Err(CryptoError::Decrypt);
+        }
+        let dek_nonce = Nonce::from_slice(&ciphertext[1..1 + NONCE_LEN]);
+        let wrapped = &ciphertext[1 + NONCE_LEN..HEADER_LEN];
+        let dek_aad = [DEK_AAD_PREFIX, aad].concat();
+        let payload = || Payload {
+            msg: wrapped,
+            aad: &dek_aad,
+        };
+        if let Ok(dek) = self.kek.decrypt(dek_nonce, payload()) {
+            return Ok((dek, false));
+        }
+        for old in &self.previous {
+            if let Ok(dek) = old.decrypt(dek_nonce, payload()) {
+                return Ok((dek, true));
+            }
+        }
+        Err(CryptoError::Decrypt)
+    }
+
+    /// Key rotation: if this record's DEK is wrapped under a retired master
+    /// key, returns the same record with the DEK re-wrapped under the current
+    /// key (payload and payload nonce unchanged). `None` = already current.
+    pub fn rewrap(&self, ciphertext: &[u8], aad: &[u8]) -> Result<Option<Vec<u8>>, CryptoError> {
+        let (dek, old) = self.unwrap_dek(ciphertext, aad)?;
+        if !old {
+            return Ok(None);
+        }
+        let dek_nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let dek_aad = [DEK_AAD_PREFIX, aad].concat();
+        let wrapped = self
+            .kek
+            .encrypt(
+                &dek_nonce,
+                Payload {
+                    msg: &dek,
+                    aad: &dek_aad,
+                },
+            )
+            .map_err(|_| CryptoError::Encrypt)?;
+        let mut out = Vec::with_capacity(ciphertext.len());
+        out.push(VERSION);
+        out.extend_from_slice(&dek_nonce);
+        out.extend_from_slice(&wrapped);
+        out.extend_from_slice(&ciphertext[HEADER_LEN..]);
+        Ok(Some(out))
     }
 
     pub fn encrypt(&self, plaintext: &[u8], aad: &[u8]) -> Result<Sealed, CryptoError> {
@@ -98,25 +166,10 @@ impl EnvelopeCipher {
         nonce: &[u8],
         aad: &[u8],
     ) -> Result<Vec<u8>, CryptoError> {
-        if nonce.len() != NONCE_LEN
-            || ciphertext.len() < HEADER_LEN + 16
-            || ciphertext[0] != VERSION
-        {
+        if nonce.len() != NONCE_LEN {
             return Err(CryptoError::Decrypt);
         }
-        let dek_nonce = Nonce::from_slice(&ciphertext[1..1 + NONCE_LEN]);
-        let wrapped = &ciphertext[1 + NONCE_LEN..HEADER_LEN];
-        let dek_aad = [DEK_AAD_PREFIX, aad].concat();
-        let dek = self
-            .kek
-            .decrypt(
-                dek_nonce,
-                Payload {
-                    msg: wrapped,
-                    aad: &dek_aad,
-                },
-            )
-            .map_err(|_| CryptoError::Decrypt)?;
+        let (dek, _) = self.unwrap_dek(ciphertext, aad)?;
         let data_cipher = Aes256Gcm::new_from_slice(&dek).map_err(|_| CryptoError::Decrypt)?;
         data_cipher
             .decrypt(
@@ -260,6 +313,54 @@ mod tests {
         let root = b"root-secret-material";
         assert_ne!(derive_subkey(root, "a"), derive_subkey(root, "b"));
         assert_eq!(derive_subkey(root, "a"), derive_subkey(root, "a"));
+    }
+
+    #[test]
+    fn rotation_keeps_old_records_readable_and_rewraps_them() {
+        let old_key = random_bytes::<32>();
+        let new_key = random_bytes::<32>();
+        let old = EnvelopeCipher::new(&old_key).unwrap();
+        let sealed = old.encrypt(b"gho_token", b"oauth:github:7").unwrap();
+
+        // Without the previous key the record is unreadable.
+        let fresh = EnvelopeCipher::new(&new_key).unwrap();
+        assert!(fresh
+            .decrypt(&sealed.ciphertext, &sealed.nonce, b"oauth:github:7")
+            .is_err());
+
+        let rotated = EnvelopeCipher::new(&new_key)
+            .unwrap()
+            .with_previous(&[old_key])
+            .unwrap();
+        assert_eq!(
+            rotated
+                .decrypt(&sealed.ciphertext, &sealed.nonce, b"oauth:github:7")
+                .unwrap(),
+            b"gho_token"
+        );
+        // AAD binding still holds with the previous key.
+        assert!(rotated
+            .decrypt(&sealed.ciphertext, &sealed.nonce, b"oauth:github:8")
+            .is_err());
+
+        let moved = rotated
+            .rewrap(&sealed.ciphertext, b"oauth:github:7")
+            .unwrap()
+            .expect("old record is re-wrapped");
+        assert_eq!(
+            fresh
+                .decrypt(&moved, &sealed.nonce, b"oauth:github:7")
+                .unwrap(),
+            b"gho_token"
+        );
+        assert_eq!(
+            rotated.rewrap(&moved, b"oauth:github:7").unwrap(),
+            None,
+            "already current"
+        );
+        // New records never use the old key.
+        let n = rotated.encrypt(b"x", b"c").unwrap();
+        assert!(old.decrypt(&n.ciphertext, &n.nonce, b"c").is_err());
     }
 
     #[test]

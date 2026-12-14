@@ -118,6 +118,7 @@ async fn enqueue(
         .transpose()
         .map_err(AppError::Internal)?;
     let job = Job {
+        recovered: false,
         scan_id,
         only: only.map(|k| k.key().to_string()),
         sealed_auth,

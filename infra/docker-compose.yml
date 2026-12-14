@@ -107,6 +107,7 @@ services:
       - "127.0.0.1:8080:8080"
     read_only: true
     tmpfs: ["/tmp:size=16m,noexec,nosuid"]
+    stop_grace_period: 30s
     mem_limit: 128m
     pids_limit: 128
 
@@ -143,6 +144,10 @@ services:
       target: worker
     image: shipgate-worker:local
     <<: *hardening
+    # Stable identity: a replacement worker finds and re-runs anything the
+    # previous one could not finish. On stop it drains running scans first.
+    hostname: shipgate-worker
+    stop_grace_period: 10m
     env_file: ../.env
     environment:
       SHIPGATE_MODE: worker
@@ -176,6 +181,8 @@ services:
       - "127.0.0.1:3000:3000"
     read_only: true
     tmpfs: ["/tmp:size=32m,noexec,nosuid", "/app/.next/cache:size=64m,nosuid,mode=1777"]
+    # Finish requests, then linger 15 s with the port closed (rolling deploys).
+    stop_grace_period: 30s
     mem_limit: 256m
     pids_limit: 128
 

@@ -7,6 +7,7 @@ pub mod cigate;
 pub mod docker_sandbox;
 pub mod events;
 pub mod fixjobs;
+pub mod lifecycle;
 pub mod live;
 pub mod orchestrator;
 pub mod policy;

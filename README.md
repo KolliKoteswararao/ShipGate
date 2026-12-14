@@ -2,7 +2,7 @@
 
 Pre-launch security audits, live auth/database verification and verified Auto-Fix PRs for AI-built web apps.
 
-**Status: Phase 5 verified** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3, verified: interactive frontend, dashboard, badge. Phase 4, verified: AI auto-fix with `git apply --check` validation, GitHub App fix pull requests, signed PDF certificates. Extended rules, verified: OWASP 2025 and LLM Top 10 gaps covered inside the 19 checks, see docs/EXTENDED_RULES.md). Phase 5, verified: Stripe (USD) and Razorpay (INR/UPI) billing with signed, idempotent webhooks, plan unlocks for private scans, AI fixes, fix PRs and white-label PDFs, a `/billing` page, and the GitHub CI Ship-Gate check on pull requests. Phase 6 follows the master spec. Phase 5 is checked with `bash scripts/phase5-verify.sh` (see docs/PHASE5_VERIFICATION.md).
+**Status: Phase 6 built, awaiting verification** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3, verified: interactive frontend, dashboard, badge. Phase 4, verified: AI auto-fix with `git apply --check` validation, GitHub App fix pull requests, signed PDF certificates. Extended rules, verified: OWASP 2025 and LLM Top 10 gaps covered inside the 19 checks, see docs/EXTENDED_RULES.md). Phase 5, verified: Stripe (USD) and Razorpay (INR/UPI) billing with signed, idempotent webhooks, plan unlocks for private scans, AI fixes, fix PRs and white-label PDFs, a `/billing` page, and the GitHub CI Ship-Gate check on pull requests. Phase 6: ShipGate audits itself (100/100 A+, launch not blocked) on its code and a running HTTPS staging copy; production nginx edge, filtered Docker API for scan sandboxes (optional gVisor), database TLS, master-key rotation, zero-downtime rolling deploys (`scripts/deploy.sh`). Checked with `bash scripts/phase6-verify.sh` (see docs/PHASE6_VERIFICATION.md). Operations: [deployment](docs/DEPLOYMENT.md), [backups and key rotation](docs/RUNBOOK.md), [scan policy](docs/SCAN_POLICY.md).
 
 ## Layout
 
@@ -38,6 +38,10 @@ scripts/e2e-fixture-scan.sh  Phase 2 end-to-end gate
 scripts/phase4-verify.sh     Phase 4 gate (certificate, isolation, AI fix job)
 scripts/phase5-verify.sh     Phase 5 gate (webhook signatures, billing, plan unlocks)
 scripts/phase5-webhook-check.sh  signed/forged webhooks against a running API
+scripts/phase6-verify.sh     Phase 6 gate (self-audit, edge, sandbox escapes, zero-downtime deploy)
+scripts/deploy.sh            zero-downtime rolling deploy (production | staging)
+infra/nginx/                 production edge (TLS, deny rules, flood limits)
+infra/docker-proxy/          filtered Docker API for the scan worker
 ```
 
 ## Quick start
@@ -54,4 +58,4 @@ docker compose -f infra/docker-compose.yml --env-file .env up -d --build
 curl -s http://localhost:8080/healthz      # {"status":"ok"}
 ```
 
-Verification gates: [Phase 1](docs/PHASE1_VERIFICATION.md), [Phase 2](docs/PHASE2_VERIFICATION.md), [Phase 3](docs/PHASE3_VERIFICATION.md), [Phase 4](docs/PHASE4_VERIFICATION.md), [Phase 5](docs/PHASE5_VERIFICATION.md).
+Verification gates: [Phase 1](docs/PHASE1_VERIFICATION.md), [Phase 2](docs/PHASE2_VERIFICATION.md), [Phase 3](docs/PHASE3_VERIFICATION.md), [Phase 4](docs/PHASE4_VERIFICATION.md), [Phase 5](docs/PHASE5_VERIFICATION.md), [Phase 6](docs/PHASE6_VERIFICATION.md).

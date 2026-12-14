@@ -40,6 +40,10 @@ pub struct Job {
     /// base64(nonce || ciphertext) of the AuthSimConfig JSON.
     pub sealed_auth: Option<String>,
     pub enqueued_at: i64,
+    /// Set when crash recovery puts the job back: the scan row may already
+    /// say "running" from the interrupted attempt, and must run again.
+    #[serde(default)]
+    pub recovered: bool,
 }
 
 fn processing_key(instance: &str) -> String {
@@ -124,16 +128,18 @@ async fn recover(deps: &WorkerDeps) -> redis::RedisResult<()> {
     let key = processing_key(&deps.instance);
     let mut moved = 0;
     loop {
-        let v: Option<String> = redis::cmd("LMOVE")
-            .arg(&key)
-            .arg(QUEUE_KEY)
-            .arg("RIGHT")
-            .arg("RIGHT")
-            .query_async(&mut c)
-            .await?;
-        if v.is_none() {
-            break;
-        }
+        let v: Option<String> = redis::cmd("RPOP").arg(&key).query_async(&mut c).await?;
+        let Some(raw) = v else { break };
+        // Mark it so the interrupted scan runs again instead of being skipped
+        // as a duplicate; anything unparsable is put back untouched.
+        let entry = match serde_json::from_str::<Job>(&raw) {
+            Ok(mut job) => {
+                job.recovered = true;
+                serde_json::to_string(&job).unwrap_or(raw)
+            }
+            Err(_) => raw,
+        };
+        let _: i64 = c.rpush(QUEUE_KEY, entry).await?;
         moved += 1;
     }
     if moved > 0 {
@@ -154,6 +160,9 @@ async fn worker_loop(deps: WorkerDeps, n: usize) {
             }
         };
         loop {
+            if super::lifecycle::draining() {
+                super::lifecycle::park().await;
+            }
             let popped: redis::RedisResult<Option<String>> = redis::cmd("BLMOVE")
                 .arg(QUEUE_KEY)
                 .arg(&pkey)
@@ -170,6 +179,7 @@ async fn worker_loop(deps: WorkerDeps, n: usize) {
                     break;
                 }
             };
+            let _running = super::lifecycle::InFlight::start();
             match serde_json::from_str::<Job>(&raw) {
                 Ok(job) => process(&deps, job).await,
                 Err(_) => tracing::error!(worker = n, "dropping malformed queue entry"),
@@ -228,7 +238,8 @@ pub async fn process(deps: &WorkerDeps, job: Job) {
         }
     };
     let only = job.only.as_deref().and_then(CheckKey::parse);
-    if only.is_none() && scan.status != "queued" {
+    let rerun = job.recovered && scan.status == "running";
+    if only.is_none() && scan.status != "queued" && !rerun {
         tracing::info!(%scan_id, status = %scan.status, "scan already processed; skipping duplicate job");
         return;
     }
@@ -360,6 +371,16 @@ pub async fn refresh_vulndb(cfg: &SandboxConfig) -> anyhow::Result<()> {
 mod tests {
     use super::*;
     use crate::engine::orchestrator::TestUser;
+
+    #[test]
+    fn jobs_from_older_releases_parse_and_recovery_flag_round_trips() {
+        let old = r#"{"scan_id":"00000000-0000-0000-0000-000000000001","only":null,"sealed_auth":null,"enqueued_at":1}"#;
+        let mut job: Job = serde_json::from_str(old).expect("pre-Phase-6 job still parses");
+        assert!(!job.recovered);
+        job.recovered = true;
+        let back: Job = serde_json::from_str(&serde_json::to_string(&job).unwrap()).unwrap();
+        assert!(back.recovered);
+    }
 
     #[test]
     fn auth_is_sealed_and_bound_to_the_scan() {

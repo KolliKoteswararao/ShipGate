@@ -98,6 +98,9 @@ async fn worker_loop(deps: WorkerDeps, n: usize) {
             }
         };
         loop {
+            if super::lifecycle::draining() {
+                super::lifecycle::park().await;
+            }
             let popped: redis::RedisResult<Option<String>> = redis::cmd("BLMOVE")
                 .arg(FIX_QUEUE_KEY)
                 .arg(&pkey)
@@ -114,6 +117,7 @@ async fn worker_loop(deps: WorkerDeps, n: usize) {
                     break;
                 }
             };
+            let _running = super::lifecycle::InFlight::start();
             match serde_json::from_str::<FixJob>(&raw) {
                 Ok(job) => process(&deps, job).await,
                 Err(_) => tracing::error!(worker = n, "dropping malformed fix job"),
