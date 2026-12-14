@@ -49,6 +49,7 @@ function BillingView() {
   const [projectId, setProjectId] = useState("");
   const [currency, setCurrency] = useState<Currency>("USD");
   const [busy, setBusy] = useState<Sku | null>(null);
+  const [selected, setSelected] = useState<Sku>(isSku(wanted) ? wanted : "audit_pass");
   const [error, setError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(checkoutResult === "success");
   const projectField = useId();
@@ -136,6 +137,21 @@ function BillingView() {
   const providerReady = status ? status.providers[provider] : false;
   const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? "a deleted project";
   const active = status?.entitlements.filter((e) => e.active && new Date(e.valid_until) > new Date()) ?? [];
+  const passes = active.filter((e) => e.kind === "audit_pass");
+  // An Audit Pass is per project, so the workspace tier stays "free"; name
+  // what was bought instead of showing "Free" to someone who just paid.
+  const planLabel = !status
+    ? "…"
+    : status.tier !== "free"
+      ? TIER_LABEL[status.tier]
+      : passes.length > 0
+        ? `Audit Pass (${passes.length} project${passes.length === 1 ? "" : "s"})`
+        : "Free";
+  const paid = planLabel !== "Free" && planLabel !== "…";
+  const ownsPlan = (sku: Sku) =>
+    sku === "audit_pass"
+      ? passes.some((e) => e.project_id === projectId)
+      : active.some((e) => e.kind === (sku === "solo_monthly" ? "solo_sub" : "agency_sub"));
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
@@ -184,7 +200,14 @@ function BillingView() {
         <div className="flex flex-wrap items-center gap-3">
           <ShieldCheck className="size-5 text-fix" />
           <h2 className="font-semibold">Current plan</h2>
-          <span className="rounded-full bg-hover px-2.5 py-0.5 text-xs font-medium">{status ? TIER_LABEL[status.tier] : "…"}</span>
+          <span
+            className={cn(
+              "rounded-full px-2.5 py-0.5 text-xs font-medium",
+              paid ? "bg-pass/15 text-pass ring-1 ring-inset ring-pass/30" : "bg-hover",
+            )}
+          >
+            {planLabel}
+          </span>
         </div>
         {active.length === 0 ? (
           <p className="mt-3 text-sm text-muted">No paid plan yet. Public scans and copy-paste fix prompts stay free.</p>
@@ -214,16 +237,38 @@ function BillingView() {
         </Notice>
       )}
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div role="radiogroup" aria-label="Plan" className="grid gap-4 md:grid-cols-3">
         {PAID_PLANS.map((p) => (
           <div
             key={p.sku}
+            role="radio"
+            aria-checked={selected === p.sku}
+            tabIndex={0}
+            onClick={() => setSelected(p.sku)}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                setSelected(p.sku);
+              }
+            }}
             className={cn(
-              "relative flex flex-col rounded-2xl border bg-surface p-6",
-              (isSku(wanted) ? wanted === p.sku : p.featured) ? "border-fix/60" : "border-line",
+              "relative flex cursor-pointer flex-col rounded-2xl border bg-surface p-6 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-fix/60",
+              selected === p.sku ? "border-fix ring-1 ring-fix/40" : "border-line hover:border-fix/40",
             )}
           >
-            <h3 className="font-semibold">{p.name}</h3>
+            {p.featured && (
+              <span className="absolute -top-2.5 left-6 rounded-full bg-fix px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                Most popular for launches
+              </span>
+            )}
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold">{p.name}</h3>
+              {ownsPlan(p.sku) && (
+                <span className="ml-auto rounded-full bg-pass/15 px-2 py-0.5 text-[11px] font-medium text-pass ring-1 ring-inset ring-pass/30">
+                  Active
+                </span>
+              )}
+            </div>
             <p className="mt-1 text-sm text-muted">{p.blurb}</p>
             <div className="mt-5 flex items-baseline gap-1">
               <span className="font-mono text-4xl font-semibold tracking-tight">{currency === "USD" ? p.usd : p.inr}</span>
@@ -261,10 +306,13 @@ function BillingView() {
               </div>
             )}
             <Button
-              variant={p.featured ? "fix" : "outline"}
+              variant={selected === p.sku ? "fix" : "outline"}
               className="mt-5 w-full"
               disabled={!canBuy || !providerReady || busy !== null || (p.sku === "audit_pass" && !projectId)}
-              onClick={() => void buy(p.sku)}
+              onClick={() => {
+                setSelected(p.sku);
+                void buy(p.sku);
+              }}
             >
               {busy === p.sku ? <Spinner /> : <CreditCard className="size-4" />} Buy {p.name}
             </Button>
