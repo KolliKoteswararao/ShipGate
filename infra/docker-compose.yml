@@ -14,6 +14,20 @@ x-hardening: &hardening
   restart: unless-stopped
 
 services:
+  # Creates the database's internal TLS certificates once (see gen-certs.sh).
+  # Uses the Debian Postgres image only for its openssl; nothing is served.
+  pg-certs:
+    image: postgres:16-bookworm
+    <<: *hardening
+    entrypoint: ["/bin/sh", "/usr/local/bin/gen-certs"]
+    user: root
+    restart: "no"
+    cap_add: [CHOWN, FOWNER]
+    network_mode: none
+    volumes:
+      - pgcerts:/certs
+      - ./postgres/gen-certs.sh:/usr/local/bin/gen-certs:ro
+
   postgres:
     image: postgres:16-alpine
     <<: *hardening
@@ -29,6 +43,22 @@ services:
       - ../migrations:/migrations:ro
       - ./postgres/migrate.sh:/usr/local/bin/shipgate-migrate:ro
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - pgcerts:/certs:ro
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    depends_on:
+      pg-certs: { condition: service_completed_successfully }
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
@@ -65,11 +95,13 @@ services:
     environment:
       API_HOST: 0.0.0.0
       API_PORT: "8080"
-      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=disable
+      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=verify-full&sslrootcert=/certs/ca.crt
       REDIS_URL: redis://:${REDIS_PASSWORD}@valkey:6379
     depends_on:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
+    volumes:
+      - pgcerts:/certs:ro
     ports:
       - "127.0.0.1:8080:8080"
     read_only: true
@@ -91,12 +123,13 @@ services:
     env_file: ../.env
     environment:
       SHIPGATE_MODE: worker
-      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=disable
+      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=verify-full&sslrootcert=/certs/ca.crt
       REDIS_URL: redis://:${REDIS_PASSWORD}@valkey:6379
     depends_on:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
     volumes:
+      - pgcerts:/certs:ro
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
       - "${DOCKER_GID:-999}"
@@ -124,5 +157,6 @@ services:
     pids_limit: 128
 
 volumes:
+  pgcerts:
   pgdata:
   valkeydata:

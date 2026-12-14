@@ -21,6 +21,7 @@ use super::checks;
 use super::docker_sandbox;
 use super::events::{now_ts, EventSink, ScanEvent};
 use super::live::{Live, LiveSnapshot};
+use super::policy::Policy;
 use super::registry::{self, PackageCheck};
 use super::scanners::{self, AuthSimReport, NucleiHit, RuleHit, SecretHit, VulnHit};
 use super::scoring::{self, ScoreCard};
@@ -188,6 +189,19 @@ impl ScanCtx {
             })
             .await
             .clone()
+    }
+
+    /// The repository's `.shipgateignore` (empty without a repository).
+    pub async fn policy(&self) -> Policy {
+        match self.workspace().await {
+            Ok(ws) => ws
+                .inventory
+                .policy_file
+                .as_deref()
+                .map(Policy::parse)
+                .unwrap_or_default(),
+            Err(_) => Policy::default(),
+        }
     }
 
     /// Re-resolves the target at scan time (DNS may have changed since the
@@ -529,7 +543,8 @@ pub async fn run(ctx: Arc<ScanCtx>, only: Option<CheckKey>) -> Result<ScoreCard,
                     ts: now_ts(),
                 })
                 .await;
-            let result = checks::run(key, &ctx).await;
+            let mut result = checks::run(key, &ctx).await;
+            ctx.policy().await.apply(&mut result);
             for line in &result.telemetry {
                 ctx.log(key, line.clone()).await;
             }
@@ -593,7 +608,11 @@ pub async fn run(ctx: Arc<ScanCtx>, only: Option<CheckKey>) -> Result<ScoreCard,
     })
     .await?;
     let card = scoring::score(parse_pairs(&rows));
-    let audit = checks::full_audit(&card, &rows);
+    let mut audit = checks::full_audit(&card, &rows);
+    if let Some(note) = ctx.policy().await.disclosure() {
+        audit.impact.push_str("\n\n");
+        audit.impact.push_str(&note);
+    }
     let audit_status = audit.status;
     let audit_sev = audit.severity;
     let audit_id = ctx.persist(vec![audit]).await?;

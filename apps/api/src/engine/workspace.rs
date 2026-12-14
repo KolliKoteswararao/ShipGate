@@ -47,6 +47,14 @@ pub struct UnusedDep {
     pub name: String,
 }
 
+/// A table created in a Supabase migration that no migration puts under RLS.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SqlTable {
+    pub file: String,
+    pub line: i32,
+    pub table: String,
+}
+
 /// Output of `inventory.mjs` (static file/manifest facts).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Inventory {
@@ -72,6 +80,11 @@ pub struct Inventory {
     pub rate_limit_libraries: Vec<String>,
     #[serde(default)]
     pub lockfiles: Vec<String>,
+    #[serde(default)]
+    pub supabase_tables_without_rls: Vec<SqlTable>,
+    /// Raw text of the repository's `.shipgateignore`, if any.
+    #[serde(default)]
+    pub policy_file: Option<String>,
 }
 
 #[derive(Debug, Clone)]

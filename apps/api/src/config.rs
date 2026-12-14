@@ -844,7 +844,8 @@ mod tests {
         m.insert("APP_ENV".into(), "production".into());
         m.insert(
             "DATABASE_URL".into(),
-            "postgres://postgres:short@db/shipgate".into(),
+            // A superuser URL on purpose: this test proves production rejects it.
+            "postgres://postgres:short@db/shipgate".into(), // nosemgrep: sg-db-url-insecure
         );
         let errs = Config::from_map(&m).unwrap_err().0.join("\n");
         assert!(errs.contains("non-superuser"));

@@ -66,7 +66,7 @@ docker run --rm -v shipgate-vulndb:/db shipgate-scanner-runner:latest /opt/shipg
 cd apps/api
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 set -a; . ../../.env; set +a
-export DATABASE_URL="postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@127.0.0.1:5432/shipgate?sslmode=disable"
+export DATABASE_URL="postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@127.0.0.1:5432/shipgate?sslmode=require"  # Postgres only accepts TLS since Phase 6
 cargo test           # 59 unit tests + 8 cross-tenant RLS tests, all green
 cargo audit          # exit 0
 cd ../../workers/auth-sim-worker && npm ci && npm run typecheck && npm audit   # 0 vulnerabilities

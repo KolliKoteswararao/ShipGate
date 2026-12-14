@@ -9,6 +9,7 @@ pub mod events;
 pub mod fixjobs;
 pub mod live;
 pub mod orchestrator;
+pub mod policy;
 pub mod queue;
 pub mod registry;
 pub mod scanners;
