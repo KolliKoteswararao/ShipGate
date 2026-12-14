@@ -111,15 +111,25 @@ impl Policy {
         self.excludes.iter().any(|g| glob_match(g, path))
     }
 
+    fn accepted(&self, id: &serde_json::Value) -> bool {
+        id.as_str()
+            .is_some_and(|id| self.accepts.iter().any(|a| a.id.eq_ignore_ascii_case(id)))
+    }
+
+    /// A dependency finding is accepted when every vulnerability it lists is
+    /// accepted under one of its ids or aliases (RUSTSEC, GHSA or CVE).
     fn accepts_finding(&self, f: &FindingDraft) -> bool {
+        if let Some(groups) = f.proof.get("advisory_aliases").and_then(|a| a.as_array()) {
+            return !groups.is_empty()
+                && groups.iter().all(|g| {
+                    g.as_array()
+                        .is_some_and(|ids| ids.iter().any(|id| self.accepted(id)))
+                });
+        }
         let Some(ids) = f.proof.get("advisories").and_then(|a| a.as_array()) else {
             return false;
         };
-        !ids.is_empty()
-            && ids.iter().all(|id| {
-                id.as_str()
-                    .is_some_and(|id| self.accepts.iter().any(|a| a.id.eq_ignore_ascii_case(id)))
-            })
+        !ids.is_empty() && ids.iter().all(|id| self.accepted(id))
     }
 
     /// Removes excluded and accepted findings from one check's result.
@@ -256,6 +266,34 @@ mod tests {
         assert_eq!(p.rejected, vec!["line 3", "line 4", "line 6", "line 7"]);
         let d = p.disclosure().unwrap();
         assert!(d.contains("fixtures/**") && d.contains("CVE-2023-49092") && d.contains("line 7"));
+    }
+
+    #[test]
+    fn accepts_match_any_alias_of_every_vulnerability() {
+        let p = Policy::parse(
+            "accept RUSTSEC-2023-0071 never compiled into the binary\naccept CVE-2026-21895 never compiled into the binary\n",
+        );
+        let f = |groups: serde_json::Value| {
+            let mut d =
+                FindingDraft::new(CheckKey::Dependencies, Status::Fail, Severity::Medium, "t");
+            d.proof = json!({ "advisories": ["GHSA-c38w-74pg-36hr"], "advisory_aliases": groups });
+            d
+        };
+        let mut r = CheckResult {
+            findings: vec![
+                // Both flaws accepted, each under an alias other than its shown id.
+                f(json!([
+                    ["CVE-2023-49092", "GHSA-c38w-74pg-36hr", "RUSTSEC-2023-0071"],
+                    ["CVE-2026-21895", "GHSA-9c48-w39g-hm26"]
+                ])),
+                // A second flaw that is not accepted keeps the finding.
+                f(json!([["RUSTSEC-2023-0071"], ["GHSA-new-flaw"]])),
+                f(json!([])),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(p.apply(&mut r).accepted, 1);
+        assert_eq!(r.findings.len(), 2);
     }
 
     #[test]

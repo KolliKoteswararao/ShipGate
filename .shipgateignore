@@ -6,8 +6,11 @@ exclude fixtures/vulnerable-app/**
 # The detection rules quote the insecure patterns they look for.
 exclude rules/opengrep/**
 
-# rsa (Marvin timing attack) is listed in Cargo.lock only through sqlx-mysql.
-# That driver is not enabled, so rsa is never compiled: `cargo tree -i rsa`
-# prints nothing. Re-check whenever sqlx features change.
-accept CVE-2023-49092 rsa is only in Cargo.lock via sqlx-mysql, which is not enabled and never compiled
-accept RUSTSEC-2023-0071 rsa is only in Cargo.lock via sqlx-mysql, which is not enabled and never compiled
+# rsa and libsqlite3-sys are listed in Cargo.lock only through the optional
+# sqlx-mysql and sqlx-sqlite drivers. Neither driver is enabled, so neither
+# crate is ever compiled: `cargo tree -i rsa` and `cargo tree -i libsqlite3-sys`
+# print nothing. Re-check whenever sqlx features change. An accept covers every
+# alias of the advisory (RUSTSEC, GHSA, CVE).
+accept RUSTSEC-2023-0071 rsa (Marvin timing attack) is only in Cargo.lock via sqlx-mysql, which is not enabled and never compiled
+accept GHSA-9c48-w39g-hm26 rsa (panic on a prime equal to 1, CVE-2026-21895) is only in Cargo.lock via sqlx-mysql, which is not enabled and never compiled
+accept RUSTSEC-2026-0459 libsqlite3-sys (bundled SQLite CVE-2026-119375) is only in Cargo.lock via sqlx-sqlite, which is not enabled and never compiled

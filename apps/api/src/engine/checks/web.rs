@@ -51,13 +51,14 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
             }
             let path = path.unwrap_or_else(|| live.base().path().to_string());
             src.ran("live-burst");
-            let mut limited_at = None;
+            // Fired all at once, like a brute-force tool: one request after the
+            // other is paced by the server's own response time, so a slow page
+            // could stay under a per-second limit that a real attack exceeds.
+            let responses =
+                futures_util::future::join_all((0..BURST).map(|_| live.get(&path))).await;
             let mut statuses = Vec::with_capacity(BURST);
             let mut limit_headers = false;
-            for i in 0..BURST {
-                let Some(resp) = live.get(&path).await else {
-                    break;
-                };
+            for resp in responses.into_iter().flatten() {
                 statuses.push(resp.status.as_u16());
                 limit_headers |= [
                     "ratelimit-limit",
@@ -67,17 +68,17 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
                 ]
                 .iter()
                 .any(|h| resp.headers.contains_key(*h));
-                if resp.status == StatusCode::TOO_MANY_REQUESTS {
-                    limited_at = Some(i + 1);
-                    break;
-                }
             }
+            let limited = statuses
+                .iter()
+                .filter(|s| **s == StatusCode::TOO_MANY_REQUESTS.as_u16())
+                .count();
+            let limited_at = (limited > 0).then_some(limited);
             ctx.log(
                 key,
                 format!(
-                    "live: {} GET {path} in a burst, first 429 at {:?}",
-                    statuses.len(),
-                    limited_at
+                    "live: {} concurrent GET {path}, {limited} answered 429",
+                    statuses.len()
                 ),
             )
             .await;

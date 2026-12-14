@@ -32,7 +32,9 @@ Findings whose file lies under the glob are not scored.
 
 ### `accept <advisory-id> <reason>`
 
-A dependency finding is not scored when **every** advisory it lists is accepted.
+A dependency finding is not scored when **every** vulnerability it lists is accepted.
+A vulnerability counts as accepted when any of its ids matches: the RUSTSEC, GHSA and CVE
+ids of one flaw are aliases of each other, so one line covers all of them.
 
 - The id is the advisory's id as the scanner reports it (`CVE-...`, `GHSA-...`,
   `RUSTSEC-...`), 3 to 64 characters.
