@@ -268,13 +268,15 @@ mod tests {
             d.proof = json!({ "advisories": adv });
             d
         };
-        let mut r = CheckResult::default();
-        r.findings = vec![
-            f(Some("fixtures/app/package-lock.json"), json!(["CVE-9"])),
-            f(Some("Cargo.lock"), json!(["CVE-1"])),
-            f(Some("Cargo.lock"), json!(["CVE-1", "CVE-2"])),
-            f(None, json!([])),
-        ];
+        let mut r = CheckResult {
+            findings: vec![
+                f(Some("fixtures/app/package-lock.json"), json!(["CVE-9"])),
+                f(Some("Cargo.lock"), json!(["CVE-1"])),
+                f(Some("Cargo.lock"), json!(["CVE-1", "CVE-2"])),
+                f(None, json!([])),
+            ],
+            ..Default::default()
+        };
         let a = p.apply(&mut r);
         assert_eq!(
             a,
