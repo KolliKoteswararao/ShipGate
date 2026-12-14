@@ -70,6 +70,8 @@ const PLANS: Plan[] = [
 
 export function PricingCards() {
   const [currency, setCurrency] = useState<Currency>("USD");
+  // The whole card is selectable; the launch pass starts selected.
+  const [selected, setSelected] = useState<string>(PLANS.find((p) => p.featured)?.id ?? "free");
 
   useEffect(() => setCurrency(detectCurrency()), []);
 
@@ -91,13 +93,25 @@ export function PricingCards() {
           ))}
         </div>
       </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div role="radiogroup" aria-label="Plan" className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {PLANS.map((p) => (
           <div
             key={p.id}
+            role="radio"
+            aria-checked={selected === p.id}
+            tabIndex={0}
+            onClick={() => setSelected(p.id)}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                setSelected(p.id);
+              }
+            }}
             className={cn(
-              "relative flex flex-col rounded-2xl border bg-surface p-6",
-              p.featured ? "border-fix/60 shadow-[0_0_0_1px_rgb(99_102_241/0.25),0_20px_60px_-30px_rgb(99_102_241/0.6)]" : "border-line",
+              "relative flex cursor-pointer flex-col rounded-2xl border bg-surface p-6 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-fix/60",
+              selected === p.id
+                ? "border-fix ring-1 ring-fix/40 shadow-[0_0_0_1px_rgb(99_102_241/0.25),0_20px_60px_-30px_rgb(99_102_241/0.6)]"
+                : "border-line hover:border-fix/40",
             )}
           >
             {p.featured && (
@@ -119,7 +133,7 @@ export function PricingCards() {
                 </li>
               ))}
             </ul>
-            <Link href={p.href} className={cn(buttonClass(p.featured ? "fix" : "outline"), "mt-6 w-full")}>
+            <Link href={p.href} className={cn(buttonClass(selected === p.id ? "fix" : "outline"), "mt-6 w-full")}>
               {p.cta}
             </Link>
           </div>

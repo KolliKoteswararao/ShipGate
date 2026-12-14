@@ -21,6 +21,7 @@ use super::checks;
 use super::docker_sandbox;
 use super::events::{now_ts, EventSink, ScanEvent};
 use super::live::{Live, LiveSnapshot};
+use super::policy::Policy;
 use super::registry::{self, PackageCheck};
 use super::scanners::{self, AuthSimReport, NucleiHit, RuleHit, SecretHit, VulnHit};
 use super::scoring::{self, ScoreCard};
@@ -190,6 +191,19 @@ impl ScanCtx {
             .clone()
     }
 
+    /// The repository's `.shipgateignore` (empty without a repository).
+    pub async fn policy(&self) -> Policy {
+        match self.workspace().await {
+            Ok(ws) => ws
+                .inventory
+                .policy_file
+                .as_deref()
+                .map(Policy::parse)
+                .unwrap_or_default(),
+            Err(_) => Policy::default(),
+        }
+    }
+
     /// Re-resolves the target at scan time (DNS may have changed since the
     /// request was accepted) and builds the pinned client.
     pub async fn live(&self) -> Result<Option<Arc<Live>>, String> {
@@ -340,6 +354,15 @@ impl ScanCtx {
                     input["user_a"] = serde_json::json!({ "email": a.user_a.email, "password": a.user_a.password });
                     input["user_b"] = serde_json::json!({ "email": a.user_b.email, "password": a.user_b.password });
                     input["allow_mutation"] = serde_json::json!(a.allow_mutation);
+                }
+                // Development/staging only (config refuses SCAN_DEV_CA_FILE in
+                // production): the browser must trust the same private CA the
+                // live checks trust, or every staging login fails on TLS.
+                if let Some(path) = &self.sandbox.dev_ca_file {
+                    let pem = tokio::fs::read_to_string(path)
+                        .await
+                        .map_err(|_| "development CA file is unreadable".to_string())?;
+                    input["dev_ca_pem"] = serde_json::json!(pem);
                 }
                 let _p = self.docker.acquire().await;
                 scanners::auth_sim(&self.sandbox, &input, &live.target.host, ip)
@@ -529,7 +552,8 @@ pub async fn run(ctx: Arc<ScanCtx>, only: Option<CheckKey>) -> Result<ScoreCard,
                     ts: now_ts(),
                 })
                 .await;
-            let result = checks::run(key, &ctx).await;
+            let mut result = checks::run(key, &ctx).await;
+            ctx.policy().await.apply(&mut result);
             for line in &result.telemetry {
                 ctx.log(key, line.clone()).await;
             }
@@ -593,7 +617,11 @@ pub async fn run(ctx: Arc<ScanCtx>, only: Option<CheckKey>) -> Result<ScoreCard,
     })
     .await?;
     let card = scoring::score(parse_pairs(&rows));
-    let audit = checks::full_audit(&card, &rows);
+    let mut audit = checks::full_audit(&card, &rows);
+    if let Some(note) = ctx.policy().await.disclosure() {
+        audit.impact.push_str("\n\n");
+        audit.impact.push_str(&note);
+    }
     let audit_status = audit.status;
     let audit_sev = audit.severity;
     let audit_id = ctx.persist(vec![audit]).await?;

@@ -12,6 +12,22 @@ pub async fn access_control(ctx: &ScanCtx) -> CheckResult {
     let mut src = Sources::default();
     add_rules(ctx, key, &mut r, &mut src).await;
 
+    if let Ok(ws) = ctx.workspace().await {
+        for t in &ws.inventory.supabase_tables_without_rls {
+            r.findings.push(
+                FindingDraft::fail(
+                    key,
+                    Severity::Critical,
+                    format!("Supabase table `{}` never gets Row-Level Security", t.table),
+                )
+                .impact("No migration enables Row-Level Security on this table, so anyone holding the public anon key (every visitor of the app) can read and change every row through the Supabase API.")
+                .fix(format!("Add a migration with ALTER TABLE {} ENABLE ROW LEVEL SECURITY; and owner-scoped policies, e.g. CREATE POLICY own_rows ON {} USING (auth.uid() = user_id);", t.table, t.table))
+                .at(&t.file, Some(t.line), None)
+                .proof(json!({ "source": "inventory", "table": t.table, "checked": "every file in supabase/migrations" })),
+            );
+        }
+    }
+
     if ctx.has_url() {
         match ctx.auth_sim().await {
             Ok(rep) => {

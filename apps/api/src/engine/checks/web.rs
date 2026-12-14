@@ -15,12 +15,15 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
     let key = CheckKey::RateLimiting;
     let mut r = CheckResult::default();
     let mut src = Sources::default();
+    // The dependency heuristic only guesses. A live burst that gets a 429 is
+    // proof that a limiter exists (hand-written or not), so it overrides it.
+    let mut no_library_warn = None;
 
     if ctx.has_repo() {
         if let Ok(ws) = ctx.workspace().await {
             src.ran("inventory");
             if ws.inventory.rate_limit_libraries.is_empty() && !ws.inventory.manifests.is_empty() {
-                r.findings.push(
+                no_library_warn = Some(
                     FindingDraft::warn(key, Severity::Medium, "No rate-limiting library found in dependencies")
                         .impact("Without rate limits, bots can brute-force passwords, scrape data or run up your AI/API bill.")
                         .fix("Add a limiter (express-rate-limit, @upstash/ratelimit, rate-limiter-flexible, slowapi…) on login, signup and expensive endpoints.")
@@ -48,13 +51,14 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
             }
             let path = path.unwrap_or_else(|| live.base().path().to_string());
             src.ran("live-burst");
-            let mut limited_at = None;
+            // Fired all at once, like a brute-force tool: one request after the
+            // other is paced by the server's own response time, so a slow page
+            // could stay under a per-second limit that a real attack exceeds.
+            let responses =
+                futures_util::future::join_all((0..BURST).map(|_| live.get(&path))).await;
             let mut statuses = Vec::with_capacity(BURST);
             let mut limit_headers = false;
-            for i in 0..BURST {
-                let Some(resp) = live.get(&path).await else {
-                    break;
-                };
+            for resp in responses.into_iter().flatten() {
                 statuses.push(resp.status.as_u16());
                 limit_headers |= [
                     "ratelimit-limit",
@@ -64,20 +68,27 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
                 ]
                 .iter()
                 .any(|h| resp.headers.contains_key(*h));
-                if resp.status == StatusCode::TOO_MANY_REQUESTS {
-                    limited_at = Some(i + 1);
-                    break;
-                }
             }
+            let limited = statuses
+                .iter()
+                .filter(|s| **s == StatusCode::TOO_MANY_REQUESTS.as_u16())
+                .count();
+            let limited_at = (limited > 0).then_some(limited);
             ctx.log(
                 key,
                 format!(
-                    "live: {} GET {path} in a burst, first 429 at {:?}",
-                    statuses.len(),
-                    limited_at
+                    "live: {} concurrent GET {path}, {limited} answered 429",
+                    statuses.len()
                 ),
             )
             .await;
+            if limited_at.is_some() && no_library_warn.take().is_some() {
+                ctx.log(
+                    key,
+                    "live burst was rate limited, so the missing-library warning does not apply",
+                )
+                .await;
+            }
             if limited_at.is_none() && statuses.len() == BURST {
                 let sev = if path.contains("login") {
                     Severity::High
@@ -93,6 +104,7 @@ pub async fn rate_limiting(ctx: &ScanCtx) -> CheckResult {
             }
         }
     }
+    r.findings.extend(no_library_warn);
     src.finish(r, "no repository or live URL to inspect")
 }
 

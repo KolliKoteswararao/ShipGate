@@ -212,8 +212,7 @@ pub async fn verify(
         serde_json::from_value(c.payload.clone()).map_err(|e| AppError::Internal(e.into()))?;
     let canonical = payload.canonical();
     let valid = certificate::sha256_hex(&canonical) == c.payload_sha256
-        && c.key_id == state.signer.key_id
-        && state.signer.verify(&canonical, &c.signature);
+        && state.signer.verify_for(&c.key_id, &canonical, &c.signature);
     Ok(Json(json!({
         "certificate_id": id,
         "valid": valid,
@@ -221,7 +220,7 @@ pub async fn verify(
         "payload_sha256": c.payload_sha256,
         "signature": c.signature,
         "key_id": c.key_id,
-        "public_key": state.signer.public_key_b64(),
+        "public_key": state.signer.public_key_for(&c.key_id),
         "algorithm": "Ed25519",
         "issued_at": certificate::rfc3339(c.issued_at),
     })))

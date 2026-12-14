@@ -1,0 +1,15 @@
+# ShipGate scan policy (see docs/SCAN_POLICY.md). Every entry is disclosed on
+# the Full Audit report of each scan.
+
+# The practice app used by the Phase 2 gate. Its flaws are planted on purpose.
+exclude fixtures/vulnerable-app/**
+# The detection rules quote the insecure patterns they look for.
+exclude rules/opengrep/**
+
+# rsa and libsqlite3-sys are listed in Cargo.lock only through the optional
+# sqlx-mysql and sqlx-sqlite drivers. Neither driver is enabled, so neither
+# crate is ever compiled: `cargo tree -i rsa` and `cargo tree -i libsqlite3-sys`
+# print nothing. Re-check whenever sqlx features change. An accept covers every
+# alias of the advisory (RUSTSEC, GHSA, CVE).
+accept RUSTSEC-2023-0071 rsa (Marvin timing attack) is only in Cargo.lock via sqlx-mysql, which is not enabled and never compiled
+accept RUSTSEC-2026-0459 libsqlite3-sys (bundled SQLite CVE-2026-119375) is only in Cargo.lock via sqlx-sqlite, which is not enabled and never compiled

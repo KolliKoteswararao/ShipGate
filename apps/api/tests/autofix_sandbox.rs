@@ -25,6 +25,8 @@ fn cfg() -> SandboxConfig {
         vulndb_volume: "shipgate-vulndb".into(),
         git_base_url: "https://github.com".into(),
         ssrf_dev_allow: Vec::new(),
+        runtime: None,
+        dev_ca_file: None,
     }
 }
 

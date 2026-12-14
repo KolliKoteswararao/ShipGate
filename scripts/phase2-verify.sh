@@ -76,12 +76,14 @@ done
 echo
 curl -fsS http://127.0.0.1:8080/healthz >/dev/null || die "API did not start. Show its log with: docker compose -f infra/docker-compose.yml --env-file .env logs api"
 
-echo "checking the worker can start scan sandboxes"
+echo "checking the worker can start scan sandboxes (through the filtered docker-proxy)"
 PROBE="sg-preflight-$$"
 worker_docker() { "${COMPOSE[@]}" exec -T worker docker "$@" 2>&1; }
 if ! OUT="$(worker_docker volume create "$PROBE")" \
-   || ! OUT="$(worker_docker run --rm --network none --read-only --cap-drop ALL \
-                 --security-opt no-new-privileges --mount "type=volume,source=$PROBE,target=/work" \
+   || ! OUT="$(worker_docker run --rm --name "$PROBE" --label shipgate.sandbox=1 \
+                 --memory 128m --memory-swap 128m --pids-limit 64 --network none --read-only \
+                 --cap-drop ALL --security-opt no-new-privileges \
+                 --mount "type=volume,source=$PROBE,target=/work" \
                  --entrypoint true shipgate-scanner-runner:latest)"; then
   worker_docker volume rm --force "$PROBE" >/dev/null || true
   echo

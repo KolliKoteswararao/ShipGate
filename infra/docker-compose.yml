@@ -3,7 +3,8 @@
 #   docker build -f workers/scanner-runner/Dockerfile -t shipgate-scanner-runner:latest .
 #   docker build -f workers/auth-sim-worker/Dockerfile -t shipgate-auth-sim:latest .
 # Usage (from the repo root):  docker compose -f infra/docker-compose.yml --env-file .env up -d --build
-# Ports bind to 127.0.0.1 only. Production TLS termination (nginx) lands in Phase 6.
+# Ports bind to 127.0.0.1 only. Staging/production add the nginx edge:
+#   infra/docker-compose.staging.yml, infra/docker-compose.prod.yml (docs/DEPLOYMENT.md).
 name: shipgate
 
 x-hardening: &hardening
@@ -14,6 +15,20 @@ x-hardening: &hardening
   restart: unless-stopped
 
 services:
+  # Creates the database's internal TLS certificates once (see gen-certs.sh).
+  # Uses the Debian Postgres image only for its openssl; nothing is served.
+  pg-certs:
+    image: postgres:16-bookworm
+    <<: *hardening
+    entrypoint: ["/bin/sh", "/usr/local/bin/gen-certs"]
+    user: root
+    restart: "no"
+    cap_add: [CHOWN, FOWNER]
+    network_mode: none
+    volumes:
+      - pgcerts:/certs
+      - ./postgres/gen-certs.sh:/usr/local/bin/gen-certs:ro
+
   postgres:
     image: postgres:16-alpine
     <<: *hardening
@@ -29,6 +44,22 @@ services:
       - ../migrations:/migrations:ro
       - ./postgres/migrate.sh:/usr/local/bin/shipgate-migrate:ro
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - pgcerts:/certs:ro
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    depends_on:
+      pg-certs: { condition: service_completed_successfully }
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
@@ -65,41 +96,71 @@ services:
     environment:
       API_HOST: 0.0.0.0
       API_PORT: "8080"
-      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=disable
+      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=verify-full&sslrootcert=/certs/ca.crt
       REDIS_URL: redis://:${REDIS_PASSWORD}@valkey:6379
     depends_on:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
+    volumes:
+      - pgcerts:/certs:ro
     ports:
       - "127.0.0.1:8080:8080"
     read_only: true
     tmpfs: ["/tmp:size=16m,noexec,nosuid"]
+    stop_grace_period: 30s
     mem_limit: 128m
     pids_limit: 128
 
+  # Filtered Docker API for the worker (see docker-proxy/haproxy.cfg). The
+  # socket is root-equivalent on the host, so only this proxy mounts it; it
+  # forwards just the calls a scan sandbox needs and checks every
+  # container-create body (sandbox image, read-only, no capabilities, no host
+  # mounts, limits set). It sits on an internal network with the worker only.
+  docker-proxy:
+    image: haproxy:3.2-alpine
+    <<: *hardening
+    user: "99:99"
+    group_add:
+      - "${DOCKER_GID:-999}"
+    environment:
+      SANDBOX_IMAGES: "${SCANNER_IMAGE:-shipgate-scanner-runner:latest}|${AUTH_SIM_IMAGE:-shipgate-auth-sim:latest}"
+      SANDBOX_VOLUMES: "sg-[a-z0-9-]+|${VULNDB_VOLUME:-shipgate-vulndb}"
+    volumes:
+      - ./docker-proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [dockerapi]
+    read_only: true
+    tmpfs: ["/tmp:size=8m,noexec,nosuid"]
+    mem_limit: 64m
+    pids_limit: 64
+
   # Background scan worker. Pulls jobs from Valkey and launches every scanner
-  # in an ephemeral, capped sibling container through the host Docker daemon.
-  # The Docker socket is root-equivalent on the host: this service has no
-  # ports and runs only ShipGate's own binary. Phase 6 replaces direct socket
-  # access with a filtered socket proxy and a rootless/gVisor sandbox runtime.
+  # in an ephemeral, capped sibling container through the filtered Docker API
+  # above (never the raw socket). Set SANDBOX_RUNTIME=runsc to run those
+  # sandboxes under gVisor once it is installed (docs/DEPLOYMENT.md).
   worker:
     build:
       context: ../apps/api
       target: worker
     image: shipgate-worker:local
     <<: *hardening
+    # Stable identity: a replacement worker finds and re-runs anything the
+    # previous one could not finish. On stop it drains running scans first.
+    hostname: shipgate-worker
+    stop_grace_period: 10m
     env_file: ../.env
     environment:
       SHIPGATE_MODE: worker
-      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=disable
+      DOCKER_HOST: tcp://docker-proxy:2375
+      DATABASE_URL: postgres://shipgate_app:${SHIPGATE_APP_DB_PASSWORD}@postgres:5432/shipgate?sslmode=verify-full&sslrootcert=/certs/ca.crt
       REDIS_URL: redis://:${REDIS_PASSWORD}@valkey:6379
     depends_on:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
+      docker-proxy: { condition: service_started }
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    group_add:
-      - "${DOCKER_GID:-999}"
+      - pgcerts:/certs:ro
+    networks: [default, dockerapi]
     read_only: true
     tmpfs: ["/tmp:size=16m,noexec,nosuid"]
     mem_limit: 256m
@@ -120,9 +181,18 @@ services:
       - "127.0.0.1:3000:3000"
     read_only: true
     tmpfs: ["/tmp:size=32m,noexec,nosuid", "/app/.next/cache:size=64m,nosuid,mode=1777"]
+    # Finish requests, then linger 15 s with the port closed (rolling deploys).
+    stop_grace_period: 30s
     mem_limit: 256m
     pids_limit: 128
 
+networks:
+  default:
+  # Worker <-> docker-proxy only; no route to anything else.
+  dockerapi:
+    internal: true
+
 volumes:
+  pgcerts:
   pgdata:
   valkeydata:

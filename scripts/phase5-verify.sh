@@ -60,8 +60,9 @@ docker run --rm --network "$NET" \
   -v "$ROOT/apps/api:/src:ro" \
   -v shipgate-test-cargo:/usr/local/cargo/registry \
   -v shipgate-test-target:/work/target \
+  -v shipgate_pgcerts:/certs:ro \
   -e SQLX_OFFLINE=true -e CARGO_TERM_COLOR=never -e CARGO_TARGET_DIR=/work/target \
-  -e DATABASE_URL="postgres://shipgate_app:${APP_PW}@postgres:5432/shipgate?sslmode=disable" \
+  -e DATABASE_URL="postgres://shipgate_app:${APP_PW}@postgres:5432/shipgate?sslmode=verify-full&sslrootcert=/certs/ca.crt" \
   rust:1.97-slim-bookworm sh -ec '
     mkdir -p /work/src && cd /src && tar --exclude=./target -cf - . | tar -C /work/src -xf - && cd /work/src
     echo "    -- signature unit tests (Stripe t=/v1=, Razorpay, GitHub sha256=) and PR gate decisions"

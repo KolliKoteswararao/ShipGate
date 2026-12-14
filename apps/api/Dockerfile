@@ -1,3 +1,8 @@
+# Hardened multi-stage build for the Rust API and scan worker.
+#   build  - locked dependency graph (--locked), offline sqlx metadata, no DB
+#   worker - distroless, non-root, + static docker CLI (talks only to the
+#            filtered docker-proxy, never the raw socket)
+#   api    - distroless, non-root, no shell or package manager, health check
 FROM rust:1.97-slim-bookworm AS build
 WORKDIR /src
 ENV SQLX_OFFLINE=true CARGO_TERM_COLOR=never
@@ -27,4 +32,6 @@ FROM gcr.io/distroless/cc-debian12:nonroot AS api
 COPY --from=build /src/target/release/shipgate-api /usr/local/bin/shipgate-api
 USER nonroot:nonroot
 EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=4s --start-period=15s --retries=3 \
+  CMD ["/usr/local/bin/shipgate-api", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/shipgate-api"]

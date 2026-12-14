@@ -1,19 +1,5 @@
 # Checks 5 and 16.
 rules:
-  - id: sg-supabase-table-without-rls
-    languages: [generic]
-    severity: ERROR
-    message: A table is created in a Supabase migration with no matching ENABLE ROW LEVEL SECURITY; the anon key can read or write every row.
-    metadata: { shipgate_check: access_control, shipgate_severity: critical, confidence: medium, remediation: "ALTER TABLE ... ENABLE ROW LEVEL SECURITY and add owner-scoped CREATE POLICY statements." }
-    paths: { include: ["**/supabase/migrations/*.sql", "**/migrations/*.sql", "**/*.sql"] }
-    patterns:
-      - pattern-regex: (?i)create\s+table\s+(if\s+not\s+exists\s+)?(public\.)?\w+
-      - pattern-not-inside: |
-          ...
-          enable row level security
-      - pattern-not-inside: |
-          ...
-          ENABLE ROW LEVEL SECURITY
   - id: sg-supabase-service-role-client
     languages: [javascript, typescript]
     severity: ERROR

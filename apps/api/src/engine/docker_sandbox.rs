@@ -57,6 +57,8 @@ pub struct RunSpec {
     pub user: Option<&'static str>,
     pub stdin: Option<Vec<u8>>,
     pub memory_mb: u64,
+    /// OCI runtime (`--runtime`), e.g. `runsc` for gVisor.
+    pub runtime: Option<String>,
     pub timeout: Duration,
     pub tmpfs_mb: u64,
 }
@@ -74,6 +76,7 @@ impl RunSpec {
             user: None,
             stdin: None,
             memory_mb: cfg.scan_memory_limit_mb,
+            runtime: cfg.runtime.clone(),
             timeout: Duration::from_secs(cfg.scan_timeout_secs),
             tmpfs_mb: 512,
         }
@@ -172,6 +175,17 @@ pub fn build_args(spec: &RunSpec, name: &str) -> Result<Vec<String>, SandboxErro
         "--workdir".into(),
         spec.workdir.into(),
     ];
+    if let Some(rt) = &spec.runtime {
+        if rt.is_empty()
+            || !rt
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return Err(SandboxError::InvalidArgument);
+        }
+        a.push("--runtime".into());
+        a.push(rt.clone());
+    }
     if spec.stdin.is_some() {
         a.push("--interactive".into());
     }
@@ -394,6 +408,8 @@ mod tests {
             vulndb_volume: "shipgate-vulndb".into(),
             git_base_url: "https://github.com".into(),
             ssrf_dev_allow: Vec::new(),
+            runtime: None,
+            dev_ca_file: None,
         }
     }
 
@@ -422,6 +438,24 @@ mod tests {
         ] {
             assert!(a.contains(must), "missing {must} in {a}");
         }
+    }
+
+    #[test]
+    fn sandbox_runtime_is_passed_through_and_validated() {
+        let mut c = cfg();
+        c.runtime = Some("runsc".into());
+        let spec = RunSpec::new("x", &c.scanner_image, vec!["sh".into()], &c);
+        let a = build_args(&spec, "sg-x").unwrap().join(" ");
+        assert!(a.contains("--runtime runsc"), "{a}");
+        c.runtime = Some("runsc --privileged".into());
+        let spec = RunSpec::new("x", &c.scanner_image, vec!["sh".into()], &c);
+        assert!(build_args(&spec, "sg-x").is_err());
+        c.runtime = None;
+        let spec = RunSpec::new("x", &c.scanner_image, vec!["sh".into()], &c);
+        assert!(!build_args(&spec, "sg-x")
+            .unwrap()
+            .join(" ")
+            .contains("--runtime"));
     }
 
     #[test]

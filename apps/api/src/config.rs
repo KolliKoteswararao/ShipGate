@@ -97,6 +97,13 @@ pub struct SandboxConfig {
     /// Development only: private networks the SSRF guard may reach (for local
     /// vulnerable fixtures). Rejected at startup in production.
     pub ssrf_dev_allow: Vec<IpNet>,
+    /// OCI runtime for scan sandboxes (`SANDBOX_RUNTIME`, e.g. `runsc` for
+    /// gVisor). `None` uses the Docker daemon's default runtime.
+    pub runtime: Option<String>,
+    /// Development only: a PEM CA file the live scanner also trusts, so a
+    /// local staging stack with a private certificate can be scanned over
+    /// HTTPS (`SCAN_DEV_CA_FILE`). Rejected at startup in production.
+    pub dev_ca_file: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -110,6 +117,11 @@ pub struct Config {
     /// Exact origins (scheme://host[:port]) permitted for CORS + CSRF checks.
     pub allowed_origins: Vec<String>,
     pub trust_proxy_headers: bool,
+    /// Seconds the API stays alive after it stops accepting connections on
+    /// shutdown (SHUTDOWN_LINGER_SECS, 0-60, default 15). While it lingers,
+    /// connections are refused at once, so nginx retries on another replica
+    /// and marks this one down before its address disappears (rolling deploy).
+    pub shutdown_linger_secs: u64,
 
     pub database_url: Secret,
     pub database_max_connections: u32,
@@ -117,6 +129,9 @@ pub struct Config {
 
     pub jwt_signing_secret: Secret,
     pub encryption_master_key: [u8; 32],
+    /// Retired master keys, newest first (ENCRYPTION_MASTER_KEY_PREVIOUS):
+    /// decrypt and certificate-verify only, never used for new data.
+    pub encryption_master_key_previous: Vec<[u8; 32]>,
     pub admin_route_prefix: String,
     pub admin_ip_allowlist: Vec<IpNet>,
 
@@ -440,6 +455,35 @@ impl Config {
                 ),
             }
         }
+        let mut encryption_master_key_previous = Vec::new();
+        if let Some(raw) = r.get("ENCRYPTION_MASTER_KEY_PREVIOUS") {
+            for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                match base64::engine::general_purpose::STANDARD.decode(part) {
+                    Ok(b) if b.len() == 32 => {
+                        let mut k = [0u8; 32];
+                        k.copy_from_slice(&b);
+                        if k == encryption_master_key {
+                            r.err(
+                                "ENCRYPTION_MASTER_KEY_PREVIOUS",
+                                "must not contain the current ENCRYPTION_MASTER_KEY",
+                            );
+                        } else if !encryption_master_key_previous.contains(&k) {
+                            encryption_master_key_previous.push(k);
+                        }
+                    }
+                    _ => r.err(
+                        "ENCRYPTION_MASTER_KEY_PREVIOUS",
+                        "each entry must be 32 bytes, standard base64-encoded",
+                    ),
+                }
+            }
+            if encryption_master_key_previous.len() > 3 {
+                r.err(
+                    "ENCRYPTION_MASTER_KEY_PREVIOUS",
+                    "keep at most 3 retired keys; re-wrap and drop older ones",
+                );
+            }
+        }
         if let (Some(j), true) = (&jwt_signing_secret, encryption_master_key != [0u8; 32]) {
             if base64::engine::general_purpose::STANDARD
                 .decode(j.as_bytes())
@@ -648,8 +692,26 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             ssrf_dev_allow: Vec::new(),
+            runtime: r.get("SANDBOX_RUNTIME").map(str::to_string),
+            dev_ca_file: r.get("SCAN_DEV_CA_FILE").map(str::to_string),
         };
         let mut sandbox = sandbox;
+        if let Some(rt) = &sandbox.runtime {
+            let ok = !rt.is_empty()
+                && rt.len() <= 32
+                && rt
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+            if !ok {
+                r.err(
+                    "SANDBOX_RUNTIME",
+                    "must be a runtime name such as runsc or runc",
+                );
+            }
+        }
+        if sandbox.dev_ca_file.is_some() && prod {
+            r.err("SCAN_DEV_CA_FILE", "is forbidden in production");
+        }
         if !(1..=8).contains(&sandbox.scan_concurrency) {
             r.err("SCAN_CONCURRENCY", "must be between 1 and 8");
         }
@@ -704,6 +766,11 @@ impl Config {
             r.err("SCAN_MEMORY_LIMIT_MB", "must be between 128 and 4096");
         }
 
+        let shutdown_linger_secs: u64 = r.parse_num("SHUTDOWN_LINGER_SECS", 15);
+        if shutdown_linger_secs > 60 {
+            r.err("SHUTDOWN_LINGER_SECS", "must be between 0 and 60");
+        }
+
         if !r.errors.is_empty() {
             return Err(ConfigErrors(r.errors));
         }
@@ -743,6 +810,8 @@ impl Config {
             redis_url: Secret::new(redis_url),
             jwt_signing_secret: Secret::new(jwt),
             encryption_master_key,
+            encryption_master_key_previous,
+            shutdown_linger_secs,
             admin_route_prefix,
             admin_ip_allowlist,
             github_oauth,
@@ -798,6 +867,17 @@ mod tests {
     }
 
     #[test]
+    fn shutdown_linger_defaults_and_is_bounded() {
+        assert_eq!(Config::from_map(&base()).unwrap().shutdown_linger_secs, 15);
+        let mut m = base();
+        m.insert("SHUTDOWN_LINGER_SECS".into(), "0".into());
+        assert_eq!(Config::from_map(&m).unwrap().shutdown_linger_secs, 0);
+        m.insert("SHUTDOWN_LINGER_SECS".into(), "61".into());
+        let errs = Config::from_map(&m).unwrap_err().0.join("\n");
+        assert!(errs.contains("SHUTDOWN_LINGER_SECS"));
+    }
+
+    #[test]
     fn missing_and_weak_values_fail_fast() {
         let mut m = base();
         m.remove("DATABASE_URL");
@@ -820,11 +900,28 @@ mod tests {
         let cfg = Config::from_map(&m).expect("dev overrides load in development");
         assert_eq!(cfg.sandbox.ssrf_dev_allow.len(), 1);
         assert_eq!(cfg.sandbox.git_base_url, "git://172.17.0.1:9418");
+        let mut k = m.clone();
+        let cur = k["ENCRYPTION_MASTER_KEY"].clone();
+        k.insert(
+            "ENCRYPTION_MASTER_KEY_PREVIOUS".into(),
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".into(),
+        );
+        let cfg = Config::from_map(&k).expect("a retired key is accepted");
+        assert_eq!(cfg.encryption_master_key_previous.len(), 1);
+        k.insert("ENCRYPTION_MASTER_KEY_PREVIOUS".into(), cur);
+        let errs = Config::from_map(&k).unwrap_err().0.join("\n");
+        assert!(errs.contains("must not contain the current ENCRYPTION_MASTER_KEY"));
+        let mut g = m.clone();
+        g.insert("SANDBOX_RUNTIME".into(), "runsc".into());
+        let cfg = Config::from_map(&g).expect("gVisor runtime is accepted");
+        assert_eq!(cfg.sandbox.runtime.as_deref(), Some("runsc"));
 
         m.insert("SSRF_DEV_ALLOW_CIDRS".into(), "10.0.0.0/8".into());
         m.insert("SCAN_CONCURRENCY".into(), "64".into());
         m.insert("SCANNER_IMAGE".into(), "img;rm -rf /".into());
+        m.insert("SANDBOX_RUNTIME".into(), "runsc --privileged".into());
         let errs = Config::from_map(&m).unwrap_err().0.join("\n");
+        assert!(errs.contains("SANDBOX_RUNTIME"));
         assert!(errs.contains("SSRF_DEV_ALLOW_CIDRS"));
         assert!(errs.contains("SCAN_CONCURRENCY"));
         assert!(errs.contains("SCANNER_IMAGE") || errs.contains("image"));
@@ -833,7 +930,9 @@ mod tests {
         p.insert("APP_ENV".into(), "production".into());
         p.insert("SSRF_DEV_ALLOW_CIDRS".into(), "172.17.0.1/32".into());
         p.insert("SCAN_GIT_BASE_URL".into(), "git://172.17.0.1:9418".into());
+        p.insert("SCAN_DEV_CA_FILE".into(), "/certs/edge-ca.crt".into());
         let errs = Config::from_map(&p).unwrap_err().0.join("\n");
+        assert!(errs.contains("SCAN_DEV_CA_FILE: is forbidden in production"));
         assert!(errs.contains("SSRF_DEV_ALLOW_CIDRS: is forbidden in production"));
         assert!(errs.contains("SCAN_GIT_BASE_URL: must be https://github.com in production"));
     }
@@ -844,7 +943,8 @@ mod tests {
         m.insert("APP_ENV".into(), "production".into());
         m.insert(
             "DATABASE_URL".into(),
-            "postgres://postgres:short@db/shipgate".into(),
+            // A superuser URL on purpose: this test proves production rejects it.
+            "postgres://postgres:short@db/shipgate".into(), // nosemgrep: sg-db-url-insecure
         );
         let errs = Config::from_map(&m).unwrap_err().0.join("\n");
         assert!(errs.contains("non-superuser"));

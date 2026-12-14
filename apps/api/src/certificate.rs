@@ -23,17 +23,60 @@ const HKDF_INFO: &[u8] = b"shipgate:certificate-signing:v1";
 pub struct CertSigner {
     key: SigningKey,
     pub key_id: String,
+    /// Verify-only keys derived from retired master keys, so certificates
+    /// issued before a planned key rotation stay verifiable.
+    previous: Vec<(String, VerifyingKey)>,
+}
+
+fn derive_signing_key(master: &[u8; 32]) -> (SigningKey, String) {
+    let hk = Hkdf::<Sha256>::new(Some(b"shipgate"), master);
+    let mut seed = [0u8; 32];
+    // 32 bytes is always a valid HKDF-SHA256 output length.
+    let _ = hk.expand(HKDF_INFO, &mut seed);
+    let key = SigningKey::from_bytes(&seed);
+    let key_id = hex16(&Sha256::digest(key.verifying_key().as_bytes()));
+    (key, key_id)
 }
 
 impl CertSigner {
     pub fn from_master_key(master: &[u8; 32]) -> Self {
-        let hk = Hkdf::<Sha256>::new(Some(b"shipgate"), master);
-        let mut seed = [0u8; 32];
-        // 32 bytes is always a valid HKDF-SHA256 output length.
-        let _ = hk.expand(HKDF_INFO, &mut seed);
-        let key = SigningKey::from_bytes(&seed);
-        let key_id = hex16(&Sha256::digest(key.verifying_key().as_bytes()));
-        Self { key, key_id }
+        let (key, key_id) = derive_signing_key(master);
+        Self {
+            key,
+            key_id,
+            previous: Vec::new(),
+        }
+    }
+
+    /// Adds verify-only keys from ENCRYPTION_MASTER_KEY_PREVIOUS.
+    pub fn with_previous(mut self, masters: &[[u8; 32]]) -> Self {
+        for m in masters {
+            let (k, id) = derive_signing_key(m);
+            self.previous.push((id, k.verifying_key()));
+        }
+        self
+    }
+
+    /// Public key (base64url) for a key id this server can verify, if any.
+    pub fn public_key_for(&self, key_id: &str) -> Option<String> {
+        if key_id == self.key_id {
+            return Some(self.public_key_b64());
+        }
+        self.previous
+            .iter()
+            .find(|(id, _)| id == key_id)
+            .map(|(_, k)| b64url(k.as_bytes()))
+    }
+
+    /// Verifies a signature made by the current key or a retired one.
+    pub fn verify_for(&self, key_id: &str, canonical: &[u8], signature: &str) -> bool {
+        if key_id == self.key_id {
+            return self.verify(canonical, signature);
+        }
+        self.previous
+            .iter()
+            .find(|(id, _)| id == key_id)
+            .is_some_and(|(_, k)| verify_with(k, canonical, signature))
     }
 
     pub fn public_key_b64(&self) -> String {
@@ -551,6 +594,15 @@ mod tests {
         // Deterministic key from the master key; different master, different key.
         assert_eq!(s.key_id, CertSigner::from_master_key(&[9u8; 32]).key_id);
         assert_ne!(s.key_id, CertSigner::from_master_key(&[8u8; 32]).key_id);
+        // After rotating to a new master key, old signatures still verify by key id.
+        let old_sig = s.sign(b"payload");
+        let rotated = CertSigner::from_master_key(&[8u8; 32]).with_previous(&[[9u8; 32]]);
+        assert!(rotated.verify_for(&s.key_id, b"payload", &old_sig));
+        assert!(!rotated.verify_for(&s.key_id, b"tampered", &old_sig));
+        assert!(
+            !CertSigner::from_master_key(&[8u8; 32]).verify_for(&s.key_id, b"payload", &old_sig)
+        );
+        assert_eq!(rotated.public_key_for(&s.key_id), Some(s.public_key_b64()));
         assert!((80..=100).contains(&sig.len()));
     }
 

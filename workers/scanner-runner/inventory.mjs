@@ -87,14 +87,28 @@ for (const f of tracked) {
   const text = read(f);
   if (!text) continue;
   scanned++;
-  const re = /(?:import\s[^'"]*?from\s*|import\s*\(\s*|require\s*\(\s*|import\s+)['"]([^'"]+)['"]/g;
+  noteImports(text);
+}
+for (const f of tracked) {
+  if (!/\.(css|scss|sass|less)$/.test(f) || f.includes("node_modules/") || scanned > 5000) continue;
+  const text = read(f);
+  if (!text) continue;
+  scanned++;
+  noteImports(text);
+}
+function addPackage(spec) {
+  if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("node:")) return;
+  const parts = spec.split("/");
+  imported.add(spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]);
+}
+function noteImports(text) {
+  // import / export-from / dynamic import / require / CSS @import
+  const re = /(?:import\s[^'"]*?from\s*|export\s[^'"]*?from\s*|import\s*\(\s*|require\s*\(\s*|import\s+|@import\s+(?:url\(\s*)?)['"]([^'"]+)['"]/g;
   let m;
-  while ((m = re.exec(text))) {
-    const spec = m[1];
-    if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("node:")) continue;
-    const parts = spec.split("/");
-    imported.add(spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]);
-  }
+  while ((m = re.exec(text))) addPackage(m[1].replace(/^~/, ""));
+  // Files referenced inside an installed package (e.g. next/font/local src).
+  const nm = /node_modules\/((?:@[\w.-]+\/)?[\w.-]+)\//g;
+  while ((m = nm.exec(text))) imported.add(m[1]);
 }
 // Config files reference packages without importing them.
 const configText = tracked
@@ -108,6 +122,26 @@ for (const man of manifests.filter((m) => m.ecosystem === "npm")) {
     if (!imported.has(d) && !IMPLICIT.test(d) && !configText.includes(d)) unused.push({ manifest: man.path, name: d });
   }
 }
+
+// --- Supabase tables without Row-Level Security ---------------------------
+// Matched across ALL Supabase migrations: RLS is often enabled in a later file.
+const normTable = (t) => t.replace(/"/g, "").toLowerCase().replace(/^public\./, "");
+const createdTables = [];
+const rlsTables = new Set();
+for (const f of tracked.filter((f) => /(^|\/)supabase\/migrations\/[^/]+\.sql$/.test(f)).slice(0, 500)) {
+  const raw = read(f);
+  if (!raw) continue;
+  // Blank out comments but keep line breaks so line numbers stay right.
+  const text = raw.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/--[^\n]*/g, "");
+  const ident = '((?:"?\\w+"?\\.)?"?\\w+"?)';
+  for (const m of text.matchAll(new RegExp(`create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?${ident}`, "gi"))) {
+    createdTables.push({ file: f, line: text.slice(0, m.index).split("\n").length, table: normTable(m[1]) });
+  }
+  for (const m of text.matchAll(new RegExp(`alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?${ident}\\s+enable\\s+row\\s+level\\s+security`, "gi"))) {
+    rlsTables.add(normTable(m[1]));
+  }
+}
+const supabaseNoRls = createdTables.filter((t) => !rlsTables.has(t.table)).slice(0, 50);
 
 // --- starter / demo / seed routes -----------------------------------------
 const demoRoutes = tracked.filter((f) =>
@@ -138,6 +172,8 @@ process.stdout.write(
     manifests,
     unused_dependencies: unused.slice(0, 50),
     demo_routes: demoRoutes,
+    supabase_tables_without_rls: supabaseNoRls,
+    policy_file: read(".shipgateignore"),
     rate_limit_libraries: rateLimitLibs,
     lockfiles: tracked.filter((f) => /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|Pipfile\.lock|go\.sum|requirements\.txt)$/.test(f)),
   }),

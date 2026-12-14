@@ -44,8 +44,38 @@ pub async fn dependencies(ctx: &ScanCtx) -> CheckResult {
                     .map(|v| v.severity)
                     .max()
                     .unwrap_or(Severity::Medium);
-                let ids: BTreeSet<String> =
-                    mine.iter().filter_map(|v| v.ids.first().cloned()).collect();
+                // One group per distinct vulnerability: records that share any
+                // id or alias (osv GHSA + RUSTSEC, trivy CVE) are the same flaw.
+                // Each group is shown by the first id of its first record.
+                let mut groups: Vec<(String, BTreeSet<String>)> = Vec::new();
+                for v in &mine {
+                    let Some(first) = v.ids.first().cloned() else {
+                        continue;
+                    };
+                    let mut rep = first;
+                    let mut set: BTreeSet<String> = v.ids.iter().cloned().collect();
+                    let mut merged = Vec::new();
+                    groups.retain(|(r, other)| {
+                        if other.is_disjoint(&set) {
+                            true
+                        } else {
+                            merged.push((r.clone(), other.clone()));
+                            false
+                        }
+                    });
+                    if let Some((r, _)) = merged.first() {
+                        rep = r.clone();
+                    }
+                    for (_, other) in merged {
+                        set.extend(other);
+                    }
+                    groups.push((rep, set));
+                }
+                let ids: BTreeSet<String> = groups.iter().map(|(r, _)| r.clone()).collect();
+                let aliases: Vec<Vec<String>> = groups
+                    .iter()
+                    .map(|(_, g)| g.iter().cloned().collect())
+                    .collect();
                 let fixed = mine
                     .iter()
                     .filter_map(|v| v.fixed_version.clone())
@@ -67,7 +97,7 @@ pub async fn dependencies(ctx: &ScanCtx) -> CheckResult {
                             None => format!("No fixed release is listed; replace {name} or isolate its use."),
                         })
                         .at(mine[0].source.clone(), None, None)
-                        .proof(json!({ "source": sources, "package": name, "version": version, "advisories": ids, "fixed_version": fixed })),
+                        .proof(json!({ "source": sources, "package": name, "version": version, "advisories": ids, "advisory_aliases": aliases, "fixed_version": fixed })),
                 );
             }
         }
