@@ -4,25 +4,40 @@
 # except for the clone and vuln-DB refresh steps the API runs explicitly.
 FROM debian:bookworm-slim AS fetch
 ARG GITLEAKS_VERSION=8.30.1
-ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 ARG OSV_VERSION=2.7.1
-ARG OSV_SHA256=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
 ARG TRIVY_VERSION=0.77.0
-ARG TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 ARG NUCLEI_VERSION=3.11.1
-ARG NUCLEI_SHA256=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
 ARG OPENGREP_VERSION=2.1.0
-ARG OPENGREP_SHA256=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
+# Set by BuildKit: amd64 (Intel/AMD servers) or arm64 (ARM servers such as
+# Oracle Cloud Ampere). Each binary is pinned by sha256 per architecture; the
+# gitleaks, osv-scanner, trivy and nuclei values match the projects' published
+# checksum files.
+ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*
 WORKDIR /dl
 RUN set -eux; G=https://github.com; \
-  curl -fsSLo gitleaks.tgz "$G/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"; \
-  curl -fsSLo osv-scanner "$G/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"; \
-  curl -fsSLo trivy.tgz "$G/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"; \
-  curl -fsSLo nuclei.zip "$G/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip"; \
-  curl -fsSLo opengrep "$G/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_linux_x86"; \
-  printf '%s  %s\n' "$GITLEAKS_SHA256" gitleaks.tgz "$OSV_SHA256" osv-scanner "$TRIVY_SHA256" trivy.tgz \
-                    "$NUCLEI_SHA256" nuclei.zip "$OPENGREP_SHA256" opengrep | sha256sum -c -; \
+  case "${TARGETARCH:-amd64}" in \
+    amd64) GL=x64; OSV=amd64; TV=64bit; NU=amd64; OG=x86; \
+      GL_SHA=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb; \
+      OSV_SHA=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8; \
+      TV_SHA=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6; \
+      NU_SHA=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6; \
+      OG_SHA=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974 ;; \
+    arm64) GL=arm64; OSV=arm64; TV=ARM64; NU=arm64; OG=aarch64; \
+      GL_SHA=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080; \
+      OSV_SHA=983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81; \
+      TV_SHA=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595; \
+      NU_SHA=8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07; \
+      OG_SHA=3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092 ;; \
+    *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+  esac; \
+  curl -fsSLo gitleaks.tgz "$G/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GL}.tar.gz"; \
+  curl -fsSLo osv-scanner "$G/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_${OSV}"; \
+  curl -fsSLo trivy.tgz "$G/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${TV}.tar.gz"; \
+  curl -fsSLo nuclei.zip "$G/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_${NU}.zip"; \
+  curl -fsSLo opengrep "$G/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_linux_${OG}"; \
+  printf '%s  %s\n' "$GL_SHA" gitleaks.tgz "$OSV_SHA" osv-scanner "$TV_SHA" trivy.tgz \
+                    "$NU_SHA" nuclei.zip "$OG_SHA" opengrep | sha256sum -c -; \
   mkdir out; tar -xzf gitleaks.tgz -C out gitleaks; tar -xzf trivy.tgz -C out trivy; unzip -q nuclei.zip nuclei -d out; \
   mv osv-scanner opengrep out/; chmod 0755 out/*
 

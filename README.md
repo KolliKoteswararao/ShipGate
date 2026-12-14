@@ -2,7 +2,7 @@
 
 Pre-launch security audits, live auth/database verification and verified Auto-Fix PRs for AI-built web apps.
 
-**Status: Phase 6 verified** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3, verified: interactive frontend, dashboard, badge. Phase 4, verified: AI auto-fix with `git apply --check` validation, GitHub App fix pull requests, signed PDF certificates. Extended rules, verified: OWASP 2025 and LLM Top 10 gaps covered inside the 19 checks, see docs/EXTENDED_RULES.md). Phase 5, verified: Stripe (USD) and Razorpay (INR/UPI) billing with signed, idempotent webhooks, plan unlocks for private scans, AI fixes, fix PRs and white-label PDFs, a `/billing` page, and the GitHub CI Ship-Gate check on pull requests. Phase 6, verified: ShipGate audits itself (100/100 A+, launch not blocked) on its code and a running HTTPS staging copy; production nginx edge, filtered Docker API for scan sandboxes (optional gVisor), database TLS, master-key rotation, zero-downtime rolling deploys (`scripts/deploy.sh`). Checked with `bash scripts/phase6-verify.sh` (see docs/PHASE6_VERIFICATION.md). Operations: [deployment](docs/DEPLOYMENT.md), [backups and key rotation](docs/RUNBOOK.md), [scan policy](docs/SCAN_POLICY.md).
+**Status: Phase 6 verified** (Phase 1: monorepo, PostgreSQL RLS schema, hardened Rust API core. Phase 2, verified: sandboxed scan engine for all 19 checks, live SSE stream, vulnerable fixture gate. Phase 3, verified: interactive frontend, dashboard, badge. Phase 4, verified: AI auto-fix with `git apply --check` validation, GitHub App fix pull requests, signed PDF certificates. Extended rules, verified: OWASP 2025 and LLM Top 10 gaps covered inside the 19 checks, see docs/EXTENDED_RULES.md). Phase 5, verified: Stripe (USD) and Razorpay (INR/UPI) billing with signed, idempotent webhooks, plan unlocks for private scans, AI fixes, fix PRs and white-label PDFs, a `/billing` page, and the GitHub CI Ship-Gate check on pull requests. Phase 6, verified: ShipGate audits itself (100/100 A+, launch not blocked) on its code and a running HTTPS staging copy; production nginx edge, filtered Docker API for scan sandboxes (optional gVisor), database TLS, master-key rotation, zero-downtime rolling deploys (`scripts/deploy.sh`). Checked with `bash scripts/phase6-verify.sh` (see docs/PHASE6_VERIFICATION.md). Runs on Intel/AMD and ARM servers (free start: Oracle Cloud Always Free + Cloudflare, see the deployment guide). Operations: [deployment](docs/DEPLOYMENT.md), [backups and key rotation](docs/RUNBOOK.md), [scan policy](docs/SCAN_POLICY.md).
 
 ## Layout
 
@@ -40,6 +40,7 @@ scripts/phase5-verify.sh     Phase 5 gate (webhook signatures, billing, plan unl
 scripts/phase5-webhook-check.sh  signed/forged webhooks against a running API
 scripts/phase6-verify.sh     Phase 6 gate (self-audit, edge, sandbox escapes, zero-downtime deploy)
 scripts/deploy.sh            zero-downtime rolling deploy (production | staging)
+scripts/cloudflare-real-ip.sh  real visitor IPs when Cloudflare's proxy is in front
 infra/nginx/                 production edge (TLS, deny rules, flood limits)
 infra/docker-proxy/          filtered Docker API for the scan worker
 ```

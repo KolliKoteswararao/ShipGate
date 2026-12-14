@@ -33,6 +33,7 @@ services:
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/snippets:/etc/nginx/snippets:ro
+      - ./nginx/realip:/etc/nginx/realip:ro
       - edgecerts:/etc/nginx/tls:ro
       - acme:/var/www/acme:ro
     depends_on:
